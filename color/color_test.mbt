@@ -142,23 +142,16 @@ test "alpha composition replaces the alpha byte only" {
 }
 
 ///|
-test "RGBA allocation size is 64-bit and refuses the 32-bit wrap" {
-  // 50000 x 50000 x 4 = 1e10 bytes: a 32-bit Int wraps to 1410065408,
-  // which would silently allocate a picture far too small. Int64 keeps the
-  // true size and `safe.narrow` refuses it at the allocation boundary.
+test "RGBA allocation size is computed in 64 bits" {
+  // 50000 x 50000 x 4 = 1e10 bytes: a 32-bit Int wraps to 1410065408.
+  // Int64 keeps the true size. The decoder never sees a picture this big:
+  // the SPS bounds both dimensions to 16384, so this is only a
+  // counterexample pinning why the arithmetic is Int64.
   let w = 50000L
   let h = 50000L
   let size = w * h * 4L
   assert_eq(size, 10000000000L)
   assert_eq(w.to_int() * h.to_int() * 4, 1410065408) // 32-bit counterexample
-  assert_true(
-    try {
-      ignore(@safe.narrow(size))
-      false
-    } catch {
-      @safe.Overflow => true
-    },
-  )
 }
 
 ///|

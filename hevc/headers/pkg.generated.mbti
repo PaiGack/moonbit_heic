@@ -1,15 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "PaiGack/heic/hevc/headers"
 
-import {
-  "PaiGack/heic/safe",
-}
-
 // Values
-pub fn cropped_width(Int64, Int64, Int64) -> Int64 raise @safe.Overflow
+pub fn cropped_width(Int64, Int64, Int64) -> Int64 raise Degenerate
 
 // Errors
-pub suberror NotYetImplemented
+pub suberror Degenerate
 
 // Types and methods
 

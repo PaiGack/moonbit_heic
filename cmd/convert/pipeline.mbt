@@ -167,7 +167,7 @@ fn decode_failure(err : @decode.DecodeError) -> ConvertError {
     NotISlice => Unsupported("P / B slices are not decoded (I frames only)")
     NotImplemented =>
       Unsupported("multi-slice / tiles / WPP are not implemented")
-    InvalidStream | TooLarge => Decode("M3 decoder refused the frame")
+    InvalidStream => Decode("M3 decoder refused the frame")
   }
 }
 

@@ -1,13 +1,7 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "PaiGack/heic/hevc/cabac"
 
-import {
-  "PaiGack/heic/safe",
-}
-
 // Values
-pub fn context_table_size(Int32) -> Int64 raise @safe.Overflow
-
 pub let golden_cases : Array[GoldenCase]
 
 pub let n_contexts : Int32

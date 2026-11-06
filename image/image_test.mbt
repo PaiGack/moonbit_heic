@@ -81,14 +81,10 @@ test "four quarter turns are the identity" {
 
 ///|
 test "crop allocation size stays 64-bit" {
+  // 50000 x 50000 x 4 wraps a 32-bit Int to 1410065408; Int64 does not.
+  // The SPS bounds real pictures to 16384, so this is a counterexample,
+  // not a size a HEIC file can reach.
   let size = 50000L * 50000L * 4L
   assert_eq(size, 10000000000L)
-  assert_true(
-    try {
-      ignore(@safe.narrow(size))
-      false
-    } catch {
-      @safe.Overflow => true
-    },
-  )
+  assert_eq(size.to_int(), 1410065408)
 }

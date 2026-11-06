@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/math",
-  "PaiGack/heic/safe",
 }
 
 import {

@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/cmp",
-  "PaiGack/heic/safe",
 }
 
 import {

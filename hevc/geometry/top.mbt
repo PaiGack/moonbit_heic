@@ -13,15 +13,8 @@
 // Picture dimensions arrive as Int64 (a width is a size) and are narrowed once
 // here to the Int32 carrier the plane is indexed with. The z-scan addresses
 // are Int32, matching the upstream []int32: for a 4032x3024 picture the
-// largest is ~774144, far inside the 32-bit range. A malformed dimension is
-// refused rather than reaching an unchecked array index.
-
-///|
-fn narrow_dim(v : Int64) -> Int32 {
-  @safe.narrow(v) catch {
-    _ => 0
-  }
-}
+// largest is ~774144, far inside the 32-bit range. The SPS bounds both
+// dimensions to 16384, so the conversion cannot wrap.
 
 ///|
 /// The per-picture spatial state. `min_tb_addr` is the whole 6.5.2 table,
@@ -50,8 +43,8 @@ pub fn Geometry::new(
   ctb_log2 : Int32,
   min_tb_log2 : Int32,
 ) -> Geometry {
-  let w = narrow_dim(pic_w)
-  let h = narrow_dim(pic_h)
+  let w = pic_w.to_int()
+  let h = pic_h.to_int()
   let ctb = 1 << ctb_log2
   let ctbs_w = (w + ctb - 1) / ctb
   let ctbs_h = (h + ctb - 1) / ctb

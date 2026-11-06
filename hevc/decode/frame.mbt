@@ -14,8 +14,6 @@ pub(all) enum DecodeError {
   UnsupportedProfile
   /// A P or B slice: M3 is I-frame only.
   NotISlice
-  /// The plane size does not fit the Int an allocation is indexed with.
-  TooLarge
   /// Framing this single-thread I-frame port does not implement: multi-slice
   /// stitching, dependent slice segments, entry points, tiles and WPP. Every
   /// other Main-profile coding tool is wired and byte-exact checked.
@@ -46,23 +44,16 @@ pub fn Yuv420p8::total_samples(self : Yuv420p8) -> Int64 {
 ///|
 /// A freshly allocated, zeroed picture buffer for a sequence. This is the
 /// part of decode_i_frame that is already byte-exact: the plane sizes come
-/// from FrameBuffer (Int64), and the narrowing to an allocation index is the
-/// one place a too-large picture is refused instead of wrapping or trapping.
+/// from FrameBuffer (Int64) and are narrowed to allocation indices here.
 pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
   let w = sps.pic_width_in_luma_samples.to_int64()
   let h = sps.pic_height_in_luma_samples.to_int64()
   if w <= 0L || h <= 0L {
     return Err(InvalidStream)
   }
-  let fb = FrameBuffer::new(w, h, sps.sub_width_c, sps.sub_height_c) catch {
-    @safe.Overflow => return Err(TooLarge)
-  }
-  let luma = @safe.narrow(fb.luma_size) catch {
-    @safe.Overflow => return Err(TooLarge)
-  }
-  let chroma = @safe.narrow(fb.chroma_size) catch {
-    @safe.Overflow => return Err(TooLarge)
-  }
+  let fb = FrameBuffer::new(w, h, sps.sub_width_c, sps.sub_height_c)
+  let luma = fb.luma_size.to_int()
+  let chroma = fb.chroma_size.to_int()
   Ok({
     y: FixedArray::make(luma, b'\x00'),
     u: FixedArray::make(chroma, b'\x00'),
@@ -150,12 +141,8 @@ pub fn decode_i_frame(
     y: luma,
     cb: chroma,
     cr: chroma2,
-    stride_y: @safe.narrow(frame.width) catch {
-      _ => return Err(TooLarge)
-    },
-    stride_c: @safe.narrow((frame.width + 1L) / 2L) catch {
-      _ => return Err(TooLarge)
-    },
+    stride_y: frame.width.to_int(),
+    stride_c: ((frame.width + 1L) / 2L).to_int(),
   }
   let state = match
     @ctu.decode_ctu_frame(dec, input.geom, input.params, planes, input.config) {

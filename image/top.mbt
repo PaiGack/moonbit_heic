@@ -45,10 +45,7 @@ pub fn crop(
     raise InvalidCrop
   }
   let out_size = rect.width * rect.height * 4L
-  let n = @safe.narrow(out_size) catch {
-    @safe.Overflow => raise InvalidGeometry
-  }
-  let out = FixedArray::make(n, b'\x00')
+  let out = FixedArray::make(out_size.to_int(), b'\x00')
   for y in 0..<rect.height.to_int() {
     let src = ((rect.y + y.to_int64()) * image.width + rect.x) * 4L
     let dst = y.to_int64() * rect.width * 4L

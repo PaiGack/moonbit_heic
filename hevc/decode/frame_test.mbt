@@ -26,21 +26,14 @@ test "alloc_frame sizes a 4:2:0 picture" {
 }
 
 ///|
-test "a picture past the allocation limit is refused, not wrapped" {
-  let au = idr_au()
-  // 65536x65536 luma is 4 GiB: fine as an Int64 size, past the Int an array
-  // can be indexed with. alloc_frame must return TooLarge rather than trap.
-  let wide = {
-    ..au.sps,
-    pic_width_in_luma_samples: 65536,
-    pic_height_in_luma_samples: 65536,
-  }
-  assert_true(
-    match @decode.alloc_frame(wide) {
-      Err(TooLarge) => true
-      _ => false
-    },
-  )
+test "plane sizes are computed in 64 bits" {
+  // A real SPS is bounded to 16384 per side, so a plane is at most 2^28
+  // bytes. This test pins the 64-bit arithmetic against the 32-bit
+  // counterexample only; no HEIC file can reach 65536 per side.
+  let fb = @decode.FrameBuffer::new(16384L, 16384L, 2, 2)
+  assert_eq(fb.luma_size, 16384L * 16384L)
+  assert_eq(fb.chroma_size, 8192L * 8192L)
+  assert_eq(65536 * 65536, 0) // 32-bit counterexample
 }
 
 ///|

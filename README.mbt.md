@@ -8,7 +8,6 @@ MoonBit 移植自 [gen2brain/h265](https://github.com/gen2brain/h265)，
 每个里程碑一个包，互相之间的依赖方向是单向的：
 
 ```
-safe/              Int 溢出护栏，所有移位/乘法都从这里过
 heif/              HEIF / ISOBMFF 容器（M1），已实现
 hevc/              NAL + 参数集 + 片层头 + AccessUnit，已实现
 hevc/bitreader/    MSB-first 位读取（M2 已实现，公开读取器）

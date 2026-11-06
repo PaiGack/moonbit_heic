@@ -125,13 +125,7 @@ fn scanlines(
   options : EncodeOptions,
 ) -> Bytes raise PngError {
   let bpp : Int64 = if options.bit_depth == 16 { 8L } else { 4L }
-  let raw = if options.bit_depth == 16 {
-    image.to_rgba16() catch {
-      _ => raise InvalidImage
-    }
-  } else {
-    image.data
-  }
+  let raw = if options.bit_depth == 16 { image.to_rgba16() } else { image.data }
   let expected = image.width * image.height * bpp
   if raw.length().to_int64() < expected {
     raise InvalidImage

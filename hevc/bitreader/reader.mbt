@@ -2,8 +2,8 @@
 /// MSB-first bit reader over an RBSP.
 ///
 /// Kept deliberately thin for M0: it fixes the cursor arithmetic that the
-/// header parsers will share, and the width check goes through `@safe` so a
-/// corrupt `num_bits` is reported rather than wrapping the cursor.
+/// header parsers will share, and a corrupt `num_bits` is reported rather
+/// than wrapping the cursor.
 pub(all) struct BitReader {
   data : Bytes
   mut bit_pos : Int32
