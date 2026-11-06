@@ -13,7 +13,7 @@
 # 上游 Go 版 dump 一次
 go run ./cmd/dump -in testdata/x.heic > /tmp/expected.json
 # MoonBit 端口 dump 一次
-moon run scripts/dump -- testdata/x.heic > /tmp/actual.json
+moon run tools/dump -- testdata/x.heic > /tmp/actual.json
 # 对拍
 node scripts/parity/dump.mjs /tmp/expected.json /tmp/actual.json
 ```

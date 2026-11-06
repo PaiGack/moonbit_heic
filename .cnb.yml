@@ -3,10 +3,10 @@
 # push 与 pull_request 跑同一组检查（一条锚点复用，避免两边漂移）：类型检查、
 # 单测、公开接口无漂移、格式、对拍脚本自测、golden 固件防漂移、端到端冒烟。
 #
-# 环境直接用 CNB 制品库里预装 MoonBit 工具链的镜像（moon nightly + Node 24 +
-# git，见 docker.cnb.cool/tryandrun/moonbit_dev/base_dev_image）。镜像里
-# /opt/moon/bin 已在 PATH 上，所以不再有 install moonbit 这一步，也不需要每个
-# stage 各自 export PATH。按 digest 钉死，避免 latest 滚动换版本。
+# 环境用本仓库自带的 CI Dockerfile（scripts/ci/Dockerfile）。CNB 的
+# docker.build 会据此构建镜像并缓存进本仓库制品库，按 Dockerfile 内容哈希
+# 复用，后续流水线直接拉缓存镜像：不再每次安装 moonbit，也不引用任何第三方
+# 镜像。工具链安装方式沿用主线 CI 已验证通过的官方 install/unix.sh。
 #
 # CI 相关的命令集中放在 scripts/ci/；单行的 moon 命令直接写在这里。
 
@@ -14,7 +14,7 @@
   runner:
     tags: cnb:arch:amd64
   docker:
-    image: docker.cnb.cool/tryandrun/moonbit_dev/base_dev_image@sha256:9621a5f0f541ce092465218062c143d1d38a68f022eaca836a68cdc2cbfd5f17
+    build: scripts/ci/Dockerfile
   stages:
     - name: toolchain is ready
       script:

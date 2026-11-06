@@ -91,7 +91,7 @@ function formatted(text) {
     fs.unlinkSync(tmp);
     throw new Error(
       'moon fmt is required to verify golden fixtures; ' +
-      'ensure moon is on PATH (the CI image puts /opt/moon/bin there). ' +
+      'ensure moon is on PATH (export PATH="$HOME/.moon/bin:$PATH"). ' +
       `Underlying error: ${e.message}`
     );
   }
@@ -115,7 +115,7 @@ if (check) {
   } catch (e) {
     throw new Error(
       'moon fmt is required to write formatted golden fixtures; ' +
-      'ensure moon is on PATH (the CI image puts /opt/moon/bin there). ' +
+      'ensure moon is on PATH (export PATH="$HOME/.moon/bin:$PATH"). ' +
       `Underlying error: ${e.message}`
     );
   }
