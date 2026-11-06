@@ -97,7 +97,7 @@ fn filter_sub(data : BytesView, width : Int64, bpp : Int64) -> Bytes {
   // PNG scanlines are: one filter byte, then `width * bpp` sample bytes.
   // Filter type 1 (Sub) stores each byte as its difference from the byte
   // `bpp` positions to the left (zero when there is no left neighbour).
-  let stride = @safe.mul(width, bpp)
+  let stride = width * bpp
   let rows = data.length().to_int64() / stride
   let out = FixedArray::make((rows * (stride + 1L)).to_int(), b'\x00')
   for y in 0..<rows.to_int() {
@@ -132,7 +132,7 @@ fn scanlines(
   } else {
     image.data
   }
-  let expected = @safe.mul(@safe.mul(image.width, image.height), bpp)
+  let expected = image.width * image.height * bpp
   if raw.length().to_int64() < expected {
     raise InvalidImage
   }

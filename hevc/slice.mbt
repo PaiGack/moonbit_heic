@@ -477,7 +477,7 @@ pub fn parse_slice_header_rbsp(
       let mut cum : Int64 = 0L
       for _ in 0..<n {
         let v = c.bits(len_minus1 + 1).reinterpret_as_int().to_int64()
-        cum = @safe.add(@safe.add(cum, v), 1L)
+        cum = cum + v + 1L
         offsets.push(@safe.narrow(cum))
       }
       h.entry_point_offsets = offsets

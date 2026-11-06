@@ -18,10 +18,7 @@ pub fn cropped_width(
   conf_win_left : Int64,
   conf_win_right : Int64,
 ) -> Int64 raise @safe.Overflow {
-  let width = @safe.sub(
-    pic_width_in_luma_samples,
-    @safe.add(conf_win_left, conf_win_right),
-  )
+  let width = pic_width_in_luma_samples - (conf_win_left + conf_win_right)
   guard width > 0 else { raise @safe.Overflow }
   width
 }

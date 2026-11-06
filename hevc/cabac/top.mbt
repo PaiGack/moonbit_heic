@@ -12,5 +12,5 @@ pub fn context_table_size(
   ctb_log2_size_y : Int32,
 ) -> Int64 raise @safe.Overflow {
   let side = @safe.shl(1L, ctb_log2_size_y)
-  @safe.mul(side, side)
+  side * side
 }

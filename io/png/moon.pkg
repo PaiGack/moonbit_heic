@@ -8,7 +8,6 @@ options(
 import {
   "moonbitlang/core/compress/zlib",
   "moonbitlang/core/compress/flate",
-  "PaiGack/heic/safe",
   "PaiGack/heic/color",
 }
 
@@ -16,7 +15,6 @@ import {
   "PaiGack/heic/io/png",
   "PaiGack/heic/color",
   "PaiGack/heic/image",
-  "PaiGack/heic/safe",
   "moonbitlang/core/compress/zlib",
 } for "test"
 

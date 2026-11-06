@@ -291,22 +291,22 @@ pub fn PPS::resolve_tile_geometry(self : PPS, sps : SPS) -> Unit raise Error {
     let mut sum = 0L
     for i in 0..<self.column_width_minus1.length() {
       cols[i] = self.column_width_minus1[i].to_int64() + 1L
-      sum = @safe.add(sum, cols[i])
+      sum = sum + cols[i]
     }
     if sum >= w {
       raise Invalid
     }
-    cols[self.num_tile_columns - 1] = @safe.sub(w, sum)
+    cols[self.num_tile_columns - 1] = w - sum
 
     sum = 0L
     for i in 0..<self.row_height_minus1.length() {
       rows[i] = self.row_height_minus1[i].to_int64() + 1L
-      sum = @safe.add(sum, rows[i])
+      sum = sum + rows[i]
     }
     if sum >= h {
       raise Invalid
     }
-    rows[self.num_tile_rows - 1] = @safe.sub(h, sum)
+    rows[self.num_tile_rows - 1] = h - sum
   }
 
   self.col_widths_in_ctbs = cols

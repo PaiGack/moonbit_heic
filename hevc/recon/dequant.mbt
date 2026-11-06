@@ -64,7 +64,7 @@ pub fn dequant(
       continue
     }
     let mm : Int64 = if flat { 16L } else { m.unwrap()[i].to_int64() }
-    let v : Int64 = (@safe.mul(c.to_int64(), mm) * scale + rnd) >> shift
+    let v : Int64 = (c.to_int64() * mm * scale + rnd) >> shift
     coef[i] = if v < lo {
       lo.to_int()
     } else if v > hi {

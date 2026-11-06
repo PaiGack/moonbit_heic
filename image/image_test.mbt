@@ -81,7 +81,7 @@ test "four quarter turns are the identity" {
 
 ///|
 test "crop allocation size stays 64-bit" {
-  let size = @safe.mul(@safe.mul(50000L, 50000L), 4L)
+  let size = 50000L * 50000L * 4L
   assert_eq(size, 10000000000L)
   assert_true(
     try {

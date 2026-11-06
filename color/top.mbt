@@ -236,14 +236,14 @@ pub fn yuv420p_to_rgba8(
   }
   let cw = (width + 1L) / 2L
   let ch = (height + 1L) / 2L
-  let luma_size = @safe.mul(width, height)
-  let chroma_size = @safe.mul(cw, ch)
+  let luma_size = width * height
+  let chroma_size = cw * ch
   if y_plane.length().to_int64() < luma_size ||
     u_plane.length().to_int64() < chroma_size ||
     v_plane.length().to_int64() < chroma_size {
     raise InvalidGeometry
   }
-  let out_size = @safe.mul(luma_size, 4L)
+  let out_size = luma_size * 4L
   let n = @safe.narrow(out_size) catch {
     @safe.Overflow => raise InvalidGeometry
   }
@@ -281,7 +281,7 @@ pub fn yuv420p_to_rgba8(
 /// channel, with the same geometry as the colour picture. A shorter plane is
 /// an error rather than a silent partial composite.
 pub fn apply_alpha(image : Rgba8, alpha : Bytes) -> Rgba8 raise ColorError {
-  let size = @safe.mul(image.width, image.height)
+  let size = image.width * image.height
   if alpha.length().to_int64() < size {
     raise InvalidGeometry
   }
@@ -313,7 +313,7 @@ pub fn ColorDescription::new(
 /// `pixi` declaring 10bit is what makes the 16-bit container necessary; the
 /// decoder is 8-bit only, so this is an honest widening, not invented detail.
 pub fn Rgba8::to_rgba16(self : Rgba8) -> Bytes raise ColorError {
-  let n = @safe.narrow(@safe.mul(self.data.length().to_int64(), 2L)) catch {
+  let n = @safe.narrow(self.data.length().to_int64() * 2L) catch {
     @safe.Overflow => raise InvalidGeometry
   }
   let out = FixedArray::make(n, b'\x00')
