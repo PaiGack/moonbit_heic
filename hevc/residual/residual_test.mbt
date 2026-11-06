@@ -1,7 +1,7 @@
 // Byte-exact checks of the residual-coefficient syntax layer against
 // golden.mbt: the upstream Go encoder's real CABAC bitstreams and the full
 // context-derivation traversals, cross-checked by an independent JS
-// transcription in tools/crosscheck_residual.mjs.
+// transcription in scripts/crosscheck_residual.mjs.
 
 ///|
 test "scanIndex matches the upstream 7.4.9.11 derivation" {

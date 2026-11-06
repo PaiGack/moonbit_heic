@@ -19,8 +19,8 @@ You can browse and install extra skills here:
   `heif/` (ISOBMFF container),
   `hevc/` (NAL + parameter sets), `hevc/bitreader/`, `hevc/headers/`,
   `hevc/cabac/`, `hevc/decode/`, `color/`, `io/png/`, `io/jpeg/`,
-  `cmd/heic2png/`. `tools/parity/` holds the Node parity harness, and
-  `tools/fixtures/` its inputs.
+  `cmd/heic2png/`. `scripts/parity/` holds the Node parity harness, and
+  `scripts/fixtures/` its inputs.
 
 ## Coding convention
 
@@ -80,8 +80,8 @@ You can browse and install extra skills here:
   `moon coverage analyze > uncovered.log` to see which parts of your code are
   not covered by tests.
 
-- `node --test tools/parity/` runs the parity harness self-test. The harness
-  compares a dump against the upstream Go output; see `tools/parity/README.md`
+- `node --test scripts/parity/` runs the parity harness self-test. The harness
+  compares a dump against the upstream Go output; see `scripts/parity/README.md`
   for the dump format.
 
 ## CI

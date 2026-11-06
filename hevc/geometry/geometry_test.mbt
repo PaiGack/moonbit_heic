@@ -1,6 +1,6 @@
 // Byte-exact checks of the spatial-state layer against golden.mbt: the real
 // upstream Go buildMinTbAddr / available / predictQP / gatherRef, cross-checked
-// by an independent JS transcription in tools/crosscheck_reconstruct.mjs.
+// by an independent JS transcription in scripts/crosscheck_reconstruct.mjs.
 
 ///|
 test "Geometry::new reproduces the upstream 6.5.2 MinTbAddrZs table" {

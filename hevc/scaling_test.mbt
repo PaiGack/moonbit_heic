@@ -1,6 +1,6 @@
 // 7.4.5 scaling-factor derivation checked against the REAL upstream Go
-// sps.scalingList + scalingList.factors() truth (tools/scaling_truth.json,
-// re-derived independently by tools/crosscheck_scaling.mjs).
+// sps.scalingList + scalingList.factors() truth (scripts/scaling_truth.json,
+// re-derived independently by scripts/crosscheck_scaling.mjs).
 
 ///|
 fn sl_from_case(c : @hevc.ScalingCase) -> @hevc.ScalingList {

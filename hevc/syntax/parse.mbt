@@ -3,7 +3,7 @@
 // so a malformed stream is a value the caller can match rather than a trap.
 // The writer side is the real upstream Go cabacWriter and the reader side the
 // real upstream ctuDecoder; golden.mbt holds the exact bitstreams and the
-// values they decode to, cross-checked by tools/crosscheck_syntax.mjs.
+// values they decode to, cross-checked by scripts/crosscheck_syntax.mjs.
 
 ///|
 /// 7.3.8.5: prev_intra_luma_pred_flag + mpm_idx / rem_intra_luma_pred_mode.

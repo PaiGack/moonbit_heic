@@ -22,7 +22,7 @@ ENV PATH="$PATH:/root/.local/bin:/usr/local/go/bin:/root/.moon/bin" \
      GOPROXY=https://goproxy.cn,direct
 
 RUN go install golang.org/x/tools/gopls@latest \
-     && go install honnef.co/go/tools/cmd/staticcheck@latest \
+     && go install honnef.co/go/scripts/cmd/staticcheck@latest \
      && go install github.com/go-delve/delve/cmd/dlv@latest
 
 ENV workspace="/workspace"
