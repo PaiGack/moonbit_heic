@@ -134,7 +134,7 @@ test "matrix entries are signed" {
 ///|
 /// naive_1d and naive_1d_dst4 are the defining sums of 8.6.4.2 / 8.6.4.1.
 /// The expected outputs live in golden.mbt, generated independently from the
-/// committed transform matrices by tools/gen_m3_golden.mjs, so this checks the
+/// committed transform matrices by scripts/gen_m3_golden.mjs, so this checks the
 /// matrix data, the sign extension and the summation together at every size.
 test "naive 1d transform matches the upstream basis" {
   for case in @dsp.naive_cases {

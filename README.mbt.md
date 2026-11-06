@@ -31,9 +31,9 @@ cmd/cli/           M5 进程胶水：文件/目录读写、批量并发、退出
 cmd/bench/         四后端解码耗时驱动（内嵌固件，无 fs/stdio 依赖）
 cmd/heicinfo/      CLI：容器侦察（M1）
 cmd/heic2png/      CLI：M1→M3→M4 端到端出 PNG/JPEG（M5 已接通）
-tools/parity/      对拍脚本 + 固件
-tools/e2e/         M5 端到端验收：PSNR 报告、耗时曲线、CI 冒烟
-tools/build_m4_heic.mjs / m4_cli_selftest.mjs   M4 端到端自检
+scripts/parity/      对拍脚本 + 固件
+scripts/e2e/         M5 端到端验收：PSNR 报告、耗时曲线、CI 冒烟
+scripts/build_m4_heic.mjs / m4_cli_selftest.mjs   M4 端到端自检
 ```
 
 `preferred_target` 在 `moon.mod` 里设为 `wasm`——浏览器里解图是这个项目
@@ -61,7 +61,7 @@ tools/build_m4_heic.mjs / m4_cli_selftest.mjs   M4 端到端自检
 moon check --deny-warn
 moon test
 moon info && moon fmt     # 提交前跑一遍
-node --test tools/parity/
+node --test scripts/parity/*.test.mjs
 ```
 
 ## 版权声明（MIT）

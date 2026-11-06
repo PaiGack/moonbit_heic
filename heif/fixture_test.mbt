@@ -249,9 +249,9 @@ test "the README example runs" {
 /// Embedded rather than read through `@fs`: `moon check --deny-warn` does not
 /// resolve `moonbitlang/core/async/fs`, so importing it failed the package
 /// before a single test ran. Keys are paths under `heif/testdata/`, or
-/// `tools/fixtures/heic/` for the upstream Go dumps.
+/// `scripts/fixtures/heic/` for the upstream Go dumps.
 ///
-/// Regenerate with `node tools/gen_heif_fixtures.mjs`.
+/// Regenerate with `node scripts/gen_heif_fixtures.mjs`.
 let hex_of : (StringView) -> String = fn(path) {
   match path {
     // BEGIN fixtures

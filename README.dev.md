@@ -124,7 +124,7 @@ moon run cmd/heic2png -- --16bit photo.heic      # 16-bit 容器
 moon run cmd/heic2png -- --jpeg --quality 90 photo.heic out.jpg
 ```
 
-`tools/m4_cli_selftest.mjs` 把 M3 的真实 I 帧码流包成最小 HEIC，跑通
+`scripts/m4_cli_selftest.mjs` 把 M3 的真实 I 帧码流包成最小 HEIC，跑通
 容器 → 解码 → 色彩 → 编码全链路，并校验 PNG/JPEG 头与几何尺寸；PNG 和
 JPEG 的像素另由 Pillow 外部解码验收。
 
@@ -191,22 +191,22 @@ semaphore 限并发（`-j N`，默认 4）：每个 `.heic`/`.heif` 独立出图
 都在 `cmd/convert/`（`moon test` 里 248 条用例覆盖），进程胶水在
 `cmd/cli/`。
 
-## 端到端验收（`tools/e2e/`）
+## 端到端验收（`scripts/e2e/`）
 
 ```bash
-node tools/e2e/run.mjs --smoke            # CI 冒烟：1 张 16x16，native 单后端
-node tools/e2e/run.mjs                    # 全量：5 张固件 + 4 后端耗时
-node --test tools/e2e/                   # harness 自测（参考转换/PNG 解码/PSNR）
+node scripts/e2e/run.mjs --smoke            # CI 冒烟：1 张 16x16，native 单后端
+node scripts/e2e/run.mjs                    # 全量：5 张固件 + 4 后端耗时
+node --test scripts/e2e/*.test.mjs        # harness 自测（参考转换/PNG 解码/PSNR）
 ```
 
-`tools/frame_golden.json` 里每个 case 都带**真实上游 Go 解码器**
+`scripts/frame_golden.json` 里每个 case 都带**真实上游 Go 解码器**
 （`DecodeNAL + Flush`, `-tags noasm`）输出的 planar YUV。`build_case.mjs`
 把码流包成最小 HEIC，`run.mjs` 跑 MoonBit CLI 出 PNG，再拿一份**独立写的**
 JS BT.709 limited-range YUV→RGB（`reference.mjs`，不是待测的 MoonBit
 `color/` 代码）算出参考 RGBA，逐字节比 PSNR：确定性重建的帧是 `inf dB`
 （完全相等），带量化噪声的 `qp_small.h265` 实测 **47.26 dB**，均高于
 Issue 的 45 dB 线。报告里还带四后端 `convert()` 墙钟耗时与产物体积，
-写成 `tools/e2e/report.json`。CI 只跑 `--smoke`，不碰 4032×3024。
+写成 `scripts/e2e/report.json`。CI 只跑 `--smoke`，不碰 4032×3024。
 
 `heif-convert` / libheif 与 iPhone 实拍 `.heic` 的比对是「外部对照」那
 条硬指标：本仓库的 CI 环境没有 libheif，也没有相机原图，所以 e2e 用
@@ -246,18 +246,18 @@ range、PQ / HLG 最简 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha�
 
 ## 对拍
 
-`tools/parity/dump.mjs` 比较两侧的 JSON dump，报**首个差异的位置和上下文**：
+`scripts/parity/dump.mjs` 比较两侧的 JSON dump，报**首个差异的位置和上下文**：
 
 ```bash
-node tools/parity/dump.mjs expected.json actual.json
-node tools/parity/dump.mjs --first-diff expected.json actual.json
+node scripts/parity/dump.mjs expected.json actual.json
+node scripts/parity/dump.mjs --first-diff expected.json actual.json
 ```
 
 结构化差异给出 `$.sps.pic_width_in_luma_samples` 这样的路径；
 字节差异给出首个不同字节的索引和前后 8 字节的十六进制窗口。
-格式约定见 `tools/parity/README.md`。
+格式约定见 `scripts/parity/README.md`。
 
-M1 的固件在 `tools/fixtures/heic/`：12 个样本（含 grid、10bit、4:2:2/4:4:4、
+M1 的固件在 `scripts/fixtures/heic/`：12 个样本（含 grid、10bit、4:2:2/4:4:4、
 alpha、缩略图，以及一个手搓的几百字节最小合法文件）的容器 dump 与上游 Go
 逐字段一致，`moon test` 里直接比字符串。畸形与截断输入在
 `heif/testdata/malformed/`，两侧统一报 `invalid file` 且都不 trap。
@@ -273,7 +273,7 @@ HEVC / H.265 受多个专利池（MPEG LA / Access Advance 等）覆盖。**本�
 
 `cmd/bench` 把同一张 64×64 I 帧 HEIC 编译进每个后端，测的是**完整
 `convert()` 墙钟**（容器 → M3 → M4 → PNG），不含进程启动。以下为
-`tools/e2e/run.mjs` 在 CI 同款 debian 容器、MoonBit
+`scripts/e2e/run.mjs` 在 CI 同款 debian 容器、MoonBit
 `0.1.20261102`、debug 构建下的一次实测（数值随机器波动，只看量级）：
 
 | 后端 | 解码耗时 | 可执行产物体积 |

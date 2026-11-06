@@ -2,20 +2,14 @@
 
 ## Pre-commit Hook
 
-This pre-commit hook performs automatic checks before finalizing your commit.
+The actual hook lives in `scripts/ci/pre-commit` (all helper scripts live under
+`scripts/`). This directory only keeps a thin forwarder so the existing
+`core.hooksPath` setup keeps working:
 
-### Usage Instructions
+```bash
+chmod +x .githooks/pre-commit
+git config core.hooksPath .githooks
+```
 
-To use this pre-commit hook:
-
-1. Make the hook executable if it isn't already:
-   ```bash
-   chmod +x .githooks/pre-commit
-   ```
-
-2. Configure Git to use the hooks in the .githooks directory:
-   ```bash
-   git config core.hooksPath .githooks
-   ```
-
-3. The hook will automatically run when you execute `git commit`
+The hook runs the same `moon check --deny-warn` / `moon test` checks as CI
+before each commit.

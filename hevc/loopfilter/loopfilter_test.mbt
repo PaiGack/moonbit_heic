@@ -1,7 +1,7 @@
 // Byte-exact parity tests for 8.7.2 deblocking and 8.7.3 SAO. Every value is
 // golden from the real upstream Go deblock()/applySAO() (see
-// tools/export_loopfilter_golden_test.go), verified independently by
-// tools/crosscheck_loopfilter.mjs.
+// scripts/export_loopfilter_golden_test.go), verified independently by
+// scripts/crosscheck_loopfilter.mjs.
 
 ///|
 fn bytes_to_array(b : Bytes) -> Array[Int32] {

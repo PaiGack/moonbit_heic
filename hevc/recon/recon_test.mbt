@@ -1,5 +1,5 @@
 // Byte-exact checks of the reconstruction DSP layers against golden.mbt,
-// which tools/gen_recon_golden.mjs generates from an independent,
+// which scripts/gen_recon_golden.mjs generates from an independent,
 // from-the-spec transcription (itself checked against the real upstream Go).
 
 ///|

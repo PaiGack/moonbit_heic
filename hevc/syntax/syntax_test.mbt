@@ -1,6 +1,6 @@
 // Byte-exact checks of the CTU-level CABAC syntax layer against golden.mbt:
 // the real upstream Go pure derivations and cabacWriter -> ctuDecoder
-// round-tripped bitstreams. tools/crosscheck_syntax.mjs holds the same JSON
+// round-tripped bitstreams. scripts/crosscheck_syntax.mjs holds the same JSON
 // value-for-value against an independent JS transcription.
 
 ///|

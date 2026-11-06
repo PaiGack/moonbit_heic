@@ -1,5 +1,5 @@
 ///|
-/// The same dump with keys in the order `tools/fixtures/heic/*.json` uses, so a
+/// The same dump with keys in the order `scripts/fixtures/heic/*.json` uses, so a
 /// string compare against the fixture is meaningful. The fixture file was
 /// written by `encoding/json` with sorted keys; this reproduces that order
 /// rather than the order a person would read the fields in.

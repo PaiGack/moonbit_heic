@@ -1,5 +1,3 @@
 #!/bin/sh
-# 提交前跑一遍和 CI 相同的检查，早发现便宜。
-set -e
-moon check --deny-warn
-moon test
+# 转发到 scripts/ci/pre-commit，逻辑集中放在 scripts/ 下。
+exec "$(dirname "$0")/../scripts/ci/pre-commit" "$@"
