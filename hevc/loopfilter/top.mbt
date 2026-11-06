@@ -6,9 +6,8 @@
 //
 // Samples and offsets are Int32 (the width of an 8-bit sample and of the
 // spec's beta/tc/offset integers). Picture dimensions and strides are Int64
-// where they are used to size a plane, then narrowed once at the allocation
-// boundary in hevc/decode. A malformed dimension must never reach an
-// unchecked array index: every read is guarded by an explicit bound.
+// where they are used to size a plane; every read is guarded by an explicit
+// bound so no unchecked index is reached.
 
 ///|
 /// `Clip3` of 5.6 on 32-bit carriers.

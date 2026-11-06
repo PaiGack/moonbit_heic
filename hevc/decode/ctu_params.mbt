@@ -60,9 +60,7 @@ pub fn ctu_frame_input(
   let ctb = 1 << sps.ctb_log2_size_y
   let ctbs_w = (w + ctb - 1) / ctb
   let ctbs_h = (h + ctb - 1) / ctb
-  let slice_addr_rs = @safe.narrow(slice.slice_segment_address) catch {
-    _ => return Err(Tiles)
-  }
+  let slice_addr_rs = slice.slice_segment_address.to_int()
   // 7.4.5: the PPS overrides the SPS scaling list when it carries one.
   let scaling_list = if pps.scaling_list_present {
     pps.scaling_list
@@ -133,9 +131,7 @@ pub fn ctu_frame_input(
   }
   // data_offset is a byte index into the RBSP; the CABAC decoder reads from
   // there to the end of the NAL. A short slice is caught by Decoder::new.
-  let off = @safe.narrow(slice.data_offset) catch {
-    _ => return Err(Tiles) // oversized offset is not a valid stream
-  }
+  let off = slice.data_offset.to_int()
   let slice_data = if off < nal_rbsp.length() {
     nal_rbsp.exact_view(start=off, end=nal_rbsp.length()).to_owned()
   } else {

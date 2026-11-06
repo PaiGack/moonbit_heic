@@ -16,7 +16,7 @@ You can browse and install extra skills here:
   metadata.
 
 - The module is `PaiGack/heic`. Packages, one per milestone:
-  `safe/` (allocation-boundary guards), `heif/` (ISOBMFF container),
+  `heif/` (ISOBMFF container),
   `hevc/` (NAL + parameter sets), `hevc/bitreader/`, `hevc/headers/`,
   `hevc/cabac/`, `hevc/decode/`, `color/`, `io/png/`, `io/jpeg/`,
   `cmd/heic2png/`. `tools/parity/` holds the Node parity harness, and
@@ -41,13 +41,13 @@ You can browse and install extra skills here:
   size back to `Int32` "temporarily"; if a field is 32-bit today because of an
   old guard, widen it.
 
-- `safe/` is small on purpose: it is **not** a 64-bit arithmetic library. It
-  holds only the checks `Int64` does not give you — `div_ceil` / `bit_mask` /
-  `shl` guards on bad divisors and shift counts, and `narrow`, the one-way
-  door from an `Int64` size down to the 32-bit `Int` that indexes an array or
-  `FixedArray::make`. A size that does not fit is reported as `Overflow`
-  rather than becoming a negative allocation index. Anything that is just
-  `a + b` on `Int64` belongs inline, not in `safe/`.
+- Sizes reach an array index only at an allocation site: convert the `Int64`
+  size with `.to_int()` right there, in the expression that allocates. Do
+  not add a checked narrowing helper around it. The SPS bounds picture
+  dimensions to 16384 per side, and `ispe` to 1<<20, so every plane and
+  buffer this port allocates is inside the 32-bit index range; a size that
+  does not fit cannot come from a HEIC file. Keep the `Int64` arithmetic
+  nevertheless so a future change to those bounds cannot silently wrap.
 
 - Add a test next to every new size computation, and keep the counterexample
   showing what the 32-bit version would have done.

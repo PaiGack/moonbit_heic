@@ -12,7 +12,7 @@ test "cropped width refuses a degenerate picture" {
       ignore(@headers.cropped_width(16L, 8L, 8L))
       false
     } catch {
-      @safe.Overflow => true
+      @headers.Degenerate => true
     },
   )
 }

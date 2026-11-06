@@ -5,7 +5,8 @@
 /// `slice_segment_header()` and its dependent-parameter-set neighbours go, so
 /// that `@hevc` keeps owning only the parameter sets. Creating the package in
 /// M0 fixes its position in the tree — and the rule that sizes stay `Int64`.
-pub suberror NotYetImplemented
+/// A conformance window that leaves no picture behind.
+pub suberror Degenerate
 
 ///|
 /// Width of the picture in luma samples, after conformance cropping.
@@ -17,8 +18,8 @@ pub fn cropped_width(
   pic_width_in_luma_samples : Int64,
   conf_win_left : Int64,
   conf_win_right : Int64,
-) -> Int64 raise @safe.Overflow {
+) -> Int64 raise Degenerate {
   let width = pic_width_in_luma_samples - (conf_win_left + conf_win_right)
-  guard width > 0 else { raise @safe.Overflow }
+  guard width > 0 else { raise Degenerate }
   width
 }

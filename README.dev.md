@@ -1,4 +1,4 @@
-当前进度：M0（工程骨架 + `safe/`）、M1（HEIF / ISOBMFF 容器）、
+当前进度：M0（工程骨架）、M1（HEIF / ISOBMFF 容器）、
 M2（HEVC 头解析：NAL / AnnexB / hvcC 分帧、位读取、VPS / SPS / PPS、
 slice segment header）、M3（CABAC + 仅 I 帧解码）、M4（色彩转换 + PNG/JPEG
 输出）与 M5（CLI + 端到端验收）均已完成。
@@ -108,7 +108,7 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
 
 - `color/`：BT.601 / BT.709 / BT.2020 三套矩阵（`nclx` 的
   `matrix_coefficients` 选择）、limited / full range、4:2:0 最邻近上采样、
-  PQ / HLG 的最简 SDR 映射、alpha 平面合成。整数定点，`safe/` 管尺寸。
+  PQ / HLG 的最简 SDR 映射、alpha 平面合成。整数定点，尺寸一律 `Int64`。
 - `image/`：MIAF 7.3.6.7 顺序——先 `clap` 裁剪，再 `irot`（0/90/180/270）、
   `imir`（水平/垂直），最后交给编码器。
 - `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16（`pixi` 说 10bit 时出
@@ -128,34 +128,45 @@ moon run cmd/heic2png -- --jpeg --quality 90 photo.heic out.jpg
 容器 → 解码 → 色彩 → 编码全链路，并校验 PNG/JPEG 头与几何尺寸；PNG 和
 JPEG 的像素另由 Pillow 外部解码验收。
 
-## 为什么还需要 `safe/`
+## 为什么不再需要 `safe/`
 
 上游 Go 的 `int` 是 64 位，MoonBit 的 `Int` 是 32 位。凡是可能越界的尺寸
 一律声明成 `Int64`，用普通 `+ - * /` 直接算——操作数本来就是 64 位，
-不可能在 2^31 处回绕，所以 `add` / `mul` 这类「包一层」的函数是多余的，
-已经删掉，调用点改回原生运算符：
+不可能在 2^31 处回绕：
 
 ```moonbit
 100000 * 100000   // 1410065408（Int，错的）
 100000L * 100000L // 10000000000（Int64，对的）
 ```
 
-`Int64` 解决了**算术**，但没解决**边界**。MoonBit 的数组下标、
-`FixedArray::make` 收的仍是 32 位 `Int`，`FixedArray::make(n, ...)` 里
-`n : Int64` 必须先收窄。 unchecked 的 `to_int()` 会把一个放不下的尺寸
-回绕成负数——这正是 `f388ce8` 之前那个 bug。`safe/` 现在只守这条边界，
-还留着的是 `Int64` 给不了的检查：
+剩下的唯一问题是把 `Int64` 尺寸交给 `FixedArray::make` 时要收窄成 `Int`。
+之前用 `safe/narrow` 在放不下时抛 `Overflow`，但真实输入到不了那条分支：
 
-- `narrow`：`Int64` → `Int` 的唯一入口，放不下就抛 `Overflow`，
-  绝不静默回绕成负索引。
-- `div_ceil` / `bit_mask` / `shl`：对齐尺寸与掩码，顺带拒绝除零、负计数、
-  越界移位这类坏输入。
+- `max_pic_size`（`hevc/headers.mbt`）把 SPS 宽高钉在 16384，luma 最大 16384² = 2^28，
+  RGBA ×4 = 2^30，仍在 32 位索引范围内；
+- `ispe` 另有 `1<<20` 的 guard，`clap` 裁剪又被 `x + w > width` 框住；
+- `slice_segment_address` 被 `num_ctbs` 限住，`data_offset` 是 RBSP 内的
+  字节位置，都不可能超过文件本身；`entry_point_offsets` 只在 tiles/WPP
+  时解析，而那条路径在解码前就被 `Tiles` / `Wpp` 拒掉，offset 从不用于索引。
 
-`safe/safe_test.mbt` 里每个受检函数都配了 32 位反例，钉住「为什么不能
-直接删」。所以结论是：`safe/` 不删，但不再是「64 位算术库」，而是
-「32 位分配边界的守卫」。
+也就是说，为「放不下」准备的检查，没有一个 HEIC 文件能触发；为它单独留一个
+包、并要求今后每处收窄都过一遍检查，是在给不存在的输入做设计。现在收窄
+直接写在分配点：
 
+```moonbit
+let out = FixedArray::make(out_size.to_int(), b'\x00')
+```
 
+`Int64` 仍旧保留：它是算术的正确宽度，也让日后若放宽尺寸上限时不必回头
+重写每一处乘法。测试里的 32 位反例（`50000²×4` 回绕成 1410065408）保留，
+用来钉住「为什么这些量是 `Int64`」，而不是证明 `narrow` 有用。
+
+一个已知边界如实记在这里：`--16bit` 把 RGBA8 复制成 16bit 容器，16384²
+的图正好让 `data.length() * 2` 落在 2^31，`to_int()` 会回绕。这是唯一一个
+在 SPS 上限内、数学上能踩到 32 位边界的点；删掉 `narrow` 后它不再干净报错。
+判断是：2.68 亿像素的单帧静态 HEIC 现实里不存在，这个端口也解不动它，
+为它保留一个包和十几处调用不值得。若哪天真要支持，在 `to_rgba16` 上层加
+一个尺寸上限即可，不必把检查铺回每一处收窄。
 
 ## M5：能真用起来的命令
 

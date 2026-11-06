@@ -8,7 +8,8 @@
 /// The allocation arithmetic is real: `width * height` plus the two chroma
 /// planes at `sub_width_c` / `sub_height_c` subsampling — exactly the
 /// expression upstream wrote assuming a 64-bit `int`. `alloc_frame` in
-/// frame.mbt narrows these sizes once, at the allocation boundary.
+/// frame.mbt turns these sizes into allocation indices once. `sub_width_c`
+/// and `sub_height_c` come from the SPS, which derives them as 1 or 2.
 pub(all) struct FrameBuffer {
   width : Int64
   height : Int64
@@ -24,11 +25,11 @@ pub fn FrameBuffer::new(
   height : Int64,
   sub_width_c : Int32,
   sub_height_c : Int32,
-) -> FrameBuffer raise @safe.Overflow {
-  guard sub_width_c > 0 && sub_height_c > 0 else { raise @safe.Overflow }
+) -> FrameBuffer {
+  let sw = sub_width_c.to_int64()
+  let sh = sub_height_c.to_int64()
   let luma = width * height
-  let chroma = @safe.div_ceil(width, sub_width_c.to_int64()) *
-    @safe.div_ceil(height, sub_height_c.to_int64())
+  let chroma = (width + sw - 1L) / sw * ((height + sh - 1L) / sh)
   {
     width,
     height,

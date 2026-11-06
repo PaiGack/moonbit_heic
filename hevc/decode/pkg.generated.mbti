@@ -6,7 +6,6 @@ import {
   "PaiGack/heic/hevc/ctu",
   "PaiGack/heic/hevc/geometry",
   "PaiGack/heic/hevc/reconstruct",
-  "PaiGack/heic/safe",
 }
 
 // Values
@@ -71,7 +70,6 @@ pub(all) enum DecodeError {
   InvalidStream
   UnsupportedProfile
   NotISlice
-  TooLarge
   NotImplemented
 }
 
@@ -98,7 +96,7 @@ pub(all) struct FrameBuffer {
   luma_size : Int64
   chroma_size : Int64
 }
-pub fn FrameBuffer::new(Int64, Int64, Int32, Int32) -> Self raise @safe.Overflow
+pub fn FrameBuffer::new(Int64, Int64, Int32, Int32) -> Self
 pub fn FrameBuffer::total_size(Self) -> Int64
 
 pub(all) struct GeometryParams {

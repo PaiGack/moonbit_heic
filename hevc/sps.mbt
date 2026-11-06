@@ -262,21 +262,21 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
 
   // 7.4.3.2: both dimensions are an integer multiple of MinCbSizeY. Without
   // it a coding unit at the edge extends past the picture.
-  let mask = @safe.bit_mask(s.min_cb_log2_size_y)
+  let mask = (1L << s.min_cb_log2_size_y) - 1L
   if (s.pic_width_in_luma_samples.to_int64() & mask) != 0L ||
     (s.pic_height_in_luma_samples.to_int64() & mask) != 0L {
     raise Invalid
   }
 
   s.ctb_size_y = (1 << s.ctb_log2_size_y).to_int64()
-  s.pic_width_in_ctbs = @safe.div_ceil(
-    s.pic_width_in_luma_samples.to_int64(),
-    s.ctb_size_y,
-  )
-  s.pic_height_in_ctbs = @safe.div_ceil(
-    s.pic_height_in_luma_samples.to_int64(),
-    s.ctb_size_y,
-  )
+  s.pic_width_in_ctbs = (
+      s.pic_width_in_luma_samples.to_int64() + s.ctb_size_y - 1L
+    ) /
+    s.ctb_size_y
+  s.pic_height_in_ctbs = (
+      s.pic_height_in_luma_samples.to_int64() + s.ctb_size_y - 1L
+    ) /
+    s.ctb_size_y
 
   let log2_min_tb_size_minus2 = c.ue().reinterpret_as_int()
   let log2_diff_max_min_tb_size = c.ue().reinterpret_as_int()

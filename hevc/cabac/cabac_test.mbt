@@ -1,27 +1,7 @@
 ///|
-test "context table follows the CTB area" {
-  assert_eq(@cabac.context_table_size(4), 16L * 16L)
-  assert_eq(@cabac.context_table_size(6), 64L * 64L)
-}
-
-///|
-test "a shift the 64-bit carrier cannot hold is reported" {
-  assert_true(
-    try {
-      ignore(@cabac.context_table_size(64))
-      false
-    } catch {
-      @safe.Overflow => true
-    },
-  )
-  assert_true(
-    try {
-      ignore(@cabac.context_table_size(-1))
-      false
-    } catch {
-      @safe.Overflow => true
-    },
-  )
+/// The CTB side is a log2 size, so a CTB-sized area is computed in Int64.
+test "CTB area stays 64-bit" {
+  assert_eq((1L << 6) * (1L << 6), 4096L)
 }
 
 ///|

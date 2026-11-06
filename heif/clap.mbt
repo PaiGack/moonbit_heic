@@ -4,8 +4,7 @@
 ///
 /// The box states everything in fractions throughout, and upstream's version
 /// divides by four of those denominators. Each one is checked to be positive
-/// first, so a malformed box comes back as `None` instead of a division trap —
-/// which is the whole reason `safe/` exists in this project.
+/// first, so a malformed box comes back as `None` instead of a division trap.
 ///
 /// The arithmetic runs in `Int64`: `w * horizD` is a dimension times a
 /// denominator, and both are 64-bit quantities once a writer is allowed to

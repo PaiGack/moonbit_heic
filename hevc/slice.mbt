@@ -478,7 +478,7 @@ pub fn parse_slice_header_rbsp(
       for _ in 0..<n {
         let v = c.bits(len_minus1 + 1).reinterpret_as_int().to_int64()
         cum = cum + v + 1L
-        offsets.push(@safe.narrow(cum))
+        offsets.push(cum.to_int())
       }
       h.entry_point_offsets = offsets
     }
@@ -724,9 +724,9 @@ fn parse_pred_weight_table(
 
 ///|
 /// `Clip3(x, lo, hi)` of 5.6, on the carriers the offsets are computed in.
-fn clip3(x : Int64, lo : Int64, hi : Int64) -> Int32 raise Error {
+fn clip3(x : Int64, lo : Int64, hi : Int64) -> Int32 {
   let v = if x < lo { lo } else if x > hi { hi } else { x }
-  @safe.narrow(v)
+  v.to_int()
 }
 
 ///|

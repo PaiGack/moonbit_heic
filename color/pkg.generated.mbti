@@ -47,7 +47,7 @@ pub(all) struct Rgba8 {
   data : Bytes
 }
 pub fn Rgba8::pixel(Self, Int64, Int64) -> (Int32, Int32, Int32, Int32) raise ColorError
-pub fn Rgba8::to_rgba16(Self) -> Bytes raise ColorError
+pub fn Rgba8::to_rgba16(Self) -> Bytes
 
 // Type aliases
 
