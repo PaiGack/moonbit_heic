@@ -1,4 +1,4 @@
-// Self-test for the parity harness. Run with: node --test scripts/parity/
+// Self-test for the parity harness. Run with: node --test scripts/parity/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';

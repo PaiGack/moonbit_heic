@@ -196,7 +196,7 @@ semaphore 限并发（`-j N`，默认 4）：每个 `.heic`/`.heif` 独立出图
 ```bash
 node scripts/e2e/run.mjs --smoke            # CI 冒烟：1 张 16x16，native 单后端
 node scripts/e2e/run.mjs                    # 全量：5 张固件 + 4 后端耗时
-node --test scripts/e2e/                   # harness 自测（参考转换/PNG 解码/PSNR）
+node --test scripts/e2e/*.test.mjs        # harness 自测（参考转换/PNG 解码/PSNR）
 ```
 
 `scripts/frame_golden.json` 里每个 case 都带**真实上游 Go 解码器**

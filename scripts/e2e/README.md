@@ -6,7 +6,7 @@
 ```bash
 node scripts/e2e/run.mjs --smoke      # CI 冒烟：1 张 16x16，单后端（有 C 编译器用 native，否则 wasm）
 node scripts/e2e/run.mjs              # 全量：5 张固件 + 最多 4 后端（无 C 编译器时 3 个）
-node --test scripts/e2e/             # harness 自测
+node --test scripts/e2e/*.test.mjs    # harness 自测
 ```
 
 ## 文件

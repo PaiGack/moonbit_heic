@@ -80,7 +80,7 @@ You can browse and install extra skills here:
   `moon coverage analyze > uncovered.log` to see which parts of your code are
   not covered by tests.
 
-- `node --test scripts/parity/` runs the parity harness self-test. The harness
+- `node --test scripts/parity/*.test.mjs` runs the parity harness self-test. The harness
   compares a dump against the upstream Go output; see `scripts/parity/README.md`
   for the dump format.
 

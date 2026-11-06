@@ -61,7 +61,7 @@ scripts/build_m4_heic.mjs / m4_cli_selftest.mjs   M4 端到端自检
 moon check --deny-warn
 moon test
 moon info && moon fmt     # 提交前跑一遍
-node --test scripts/parity/
+node --test scripts/parity/*.test.mjs
 ```
 
 ## 版权声明（MIT）
