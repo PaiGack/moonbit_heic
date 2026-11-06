@@ -44,7 +44,7 @@ pub fn crop(
     rect.y + rect.height > image.height {
     raise InvalidCrop
   }
-  let out_size = @safe.mul(@safe.mul(rect.width, rect.height), 4L)
+  let out_size = rect.width * rect.height * 4L
   let n = @safe.narrow(out_size) catch {
     @safe.Overflow => raise InvalidGeometry
   }
@@ -188,7 +188,7 @@ pub fn rgba8(
   height : Int64,
   data : Bytes,
 ) -> @color.Rgba8 raise TransformError {
-  let expected = @safe.mul(@safe.mul(width, height), 4L)
+  let expected = width * height * 4L
   if width <= 0L || height <= 0L || data.length().to_int64() < expected {
     raise InvalidGeometry
   }

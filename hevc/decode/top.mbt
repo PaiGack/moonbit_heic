@@ -26,11 +26,9 @@ pub fn FrameBuffer::new(
   sub_height_c : Int32,
 ) -> FrameBuffer raise @safe.Overflow {
   guard sub_width_c > 0 && sub_height_c > 0 else { raise @safe.Overflow }
-  let luma = @safe.mul(width, height)
-  let chroma = @safe.mul(
-    @safe.div_ceil(width, sub_width_c.to_int64()),
-    @safe.div_ceil(height, sub_height_c.to_int64()),
-  )
+  let luma = width * height
+  let chroma = @safe.div_ceil(width, sub_width_c.to_int64()) *
+    @safe.div_ceil(height, sub_height_c.to_int64())
   {
     width,
     height,
@@ -43,5 +41,5 @@ pub fn FrameBuffer::new(
 
 ///|
 pub fn FrameBuffer::total_size(self : FrameBuffer) -> Int64 {
-  @safe.add(self.luma_size, @safe.mul(self.chroma_size, 2L))
+  self.luma_size + self.chroma_size * 2L
 }

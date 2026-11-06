@@ -357,7 +357,7 @@ pub fn encode(
     image.height > 1L << 20 {
     raise InvalidImage
   }
-  let expected = @safe.mul(@safe.mul(image.width, image.height), 4L)
+  let expected = image.width * image.height * 4L
   if image.data.length().to_int64() < expected {
     raise InvalidImage
   }

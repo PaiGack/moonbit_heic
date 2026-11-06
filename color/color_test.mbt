@@ -148,7 +148,7 @@ test "RGBA allocation size is 64-bit and refuses the 32-bit wrap" {
   // true size and `safe.narrow` refuses it at the allocation boundary.
   let w = 50000L
   let h = 50000L
-  let size = @safe.mul(@safe.mul(w, h), 4L)
+  let size = w * h * 4L
   assert_eq(size, 10000000000L)
   assert_eq(w.to_int() * h.to_int() * 4, 1410065408) // 32-bit counterexample
   assert_true(

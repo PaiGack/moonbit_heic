@@ -20,7 +20,7 @@ fn solid(
   b : Int32,
 ) -> @color.Rgba8 raise @image.TransformError {
   let data : Array[Byte] = []
-  for _ in 0..<@safe.mul(@safe.mul(w, h), 4L).to_int() {
+  for _ in 0..<(w * h * 4L).to_int() {
     data.push(r.to_byte())
     data.push(g.to_byte())
     data.push(b.to_byte())

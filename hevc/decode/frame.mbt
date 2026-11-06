@@ -40,7 +40,7 @@ pub(all) struct Yuv420p8 {
 pub fn Yuv420p8::total_samples(self : Yuv420p8) -> Int64 {
   let cw = (self.width + 1L) / 2L
   let ch = (self.height + 1L) / 2L
-  @safe.add(self.width * self.height, @safe.mul(cw, ch * 2L))
+  self.width * self.height + cw * ch * 2L
 }
 
 ///|

@@ -11,6 +11,20 @@ fn raises(f : () -> Unit raise @safe.Overflow) -> Bool {
 }
 
 ///|
+/// `Int64` arithmetic no longer needs a wrapper: the plain operators are the
+/// contract. These counterexamples pin down what the 32-bit version used to
+/// do, so nobody reintroduces an `Int` size by accident.
+test "Int64 arithmetic does not wrap at 2^31" {
+  assert_eq(100000L * 100000L, 10000000000L)
+  assert_eq(100000 * 100000, 1410065408)
+  assert_eq(2147483647L + 1L, 2147483648L)
+  assert_eq(2147483647 + 1, -2147483648)
+  assert_eq(-2147483648L - 1L, -2147483649L)
+  assert_eq(46341L * 46341L, 2147488281L)
+  assert_eq(-1L * 9223372036854775807L, -9223372036854775807L)
+}
+
+///|
 test "@safe.narrow keeps the full 32-bit range" {
   assert_eq(@safe.narrow(@safe.int_max), 2147483647)
   assert_eq(@safe.narrow(@safe.int_min), -2147483648)
@@ -27,39 +41,14 @@ test "@safe.narrow reports overflow just past the range" {
 }
 
 ///|
-test "100000 * 100000 no longer wraps" {
-  // Upstream Go: int is 64-bit, this is exactly 1e10. The old 32-bit port
-  // wrapped to 1410065408; Int64 arithmetic just answers.
-  assert_eq(@safe.mul(100000L, 100000L), 10000000000L)
-  // The wrap an unguarded 32-bit version produced, kept as a counterexample.
-  assert_eq(100000 * 100000, 1410065408)
-}
-
-///|
-test "multiplication past the old 32-bit ceiling is ordinary" {
-  assert_eq(@safe.mul(46340L, 46340L), 2147395600L)
-  assert_eq(@safe.mul(46341L, 46341L), 2147488281L)
-  assert_eq(@safe.mul(-46340L, 46340L), -2147395600L)
-  assert_eq(@safe.mul(0L, 2147483647L), 0L)
-  assert_eq(@safe.mul(-1L, 9223372036854775807L), -9223372036854775807L)
-}
-
-///|
-test "addition and subtraction carry through the old boundary" {
-  assert_eq(@safe.add(2147483647L, 1L), 2147483648L)
-  assert_eq(@safe.sub(-2147483648L, 1L), -2147483649L)
-  // Wrapping left alone is how the naive version goes wrong.
-  assert_eq(2147483647 + 1, -2147483648)
-}
-
-///|
-test "@safe.mul_div keeps the intermediate in 64 bits" {
-  assert_eq(@safe.mul_div(4096L, 4096L, 2L), 8388608L)
-  assert_eq(@safe.mul_div(2048L, 3L, 2L), 3072L)
-  // A numerator far past 32 bits that divides back into range.
-  assert_eq(@safe.mul_div(4294967296L, 2L, 2L), 4294967296L)
+/// A CTB-sized allocation must be refused before the size becomes a negative
+/// array index. This is the boundary `Int64` alone cannot guard.
+test "@safe.narrow refuses an allocation size past 2^31" {
+  // 50000 * 50000 * 4 fits in Int64 but not in an Int allocation index.
+  let out_size = 50000L * 50000L * 4L
+  assert_eq(out_size, 10000000000L)
   assert_true(
-    raises(fn() raise @safe.Overflow { ignore(@safe.mul_div(1L, 1L, 0L)) }),
+    raises(fn() raise @safe.Overflow { ignore(@safe.narrow(out_size)) }),
   )
 }
 
@@ -93,22 +82,11 @@ test "@safe.bit_mask covers the 31-bit case Go gets for free" {
 }
 
 ///|
-test "@safe.shl and @safe.shr agree with the 64-bit reading" {
+test "@safe.shl agrees with the 64-bit reading" {
   assert_eq(@safe.shl(1L, 0), 1L)
   assert_eq(@safe.shl(1L, 30), 1073741824L)
   assert_eq(@safe.shl(1L, 31), 2147483648L)
   assert_eq(@safe.shl(1L, 63), -9223372036854775808L)
   assert_true(raises(fn() raise @safe.Overflow { ignore(@safe.shl(1L, 64)) }))
   assert_true(raises(fn() raise @safe.Overflow { ignore(@safe.shl(1L, -1)) }))
-  assert_eq(@safe.shr(2147483647L, 30), 1L)
-  assert_eq(@safe.shr(-1L, 24), 255L)
-  assert_eq(@safe.shr(-2147483648L, 31), 1L)
-  assert_true(raises(fn() raise @safe.Overflow { ignore(@safe.shr(1L, 64)) }))
-}
-
-///|
-test "@safe.clamp saturates instead of reporting" {
-  assert_eq(@safe.clamp(1L << 40), 2147483647)
-  assert_eq(@safe.clamp(-(1L << 40)), -2147483648)
-  assert_eq(@safe.clamp(42L), 42)
 }

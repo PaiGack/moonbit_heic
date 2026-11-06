@@ -1,6 +1,5 @@
 import {
   "moonbitlang/core/math",
-  "PaiGack/heic/safe",
   "PaiGack/heic/color",
 }
 
@@ -8,7 +7,6 @@ import {
   "PaiGack/heic/io/jpeg",
   "PaiGack/heic/color",
   "PaiGack/heic/image",
-  "PaiGack/heic/safe",
 } for "test"
 
 pkgtype(kind: "library")
