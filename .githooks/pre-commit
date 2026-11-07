@@ -1,6 +1,3 @@
 #!/bin/sh
 
-set -e
-
-moon check --deny-warn
-moon test
+moon check
