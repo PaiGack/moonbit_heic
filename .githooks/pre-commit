@@ -1,3 +1,6 @@
 #!/bin/sh
-# 转发到 scripts/ci/pre-commit，逻辑集中放在 scripts/ 下。
-exec "$(dirname "$0")/../scripts/ci/pre-commit" "$@"
+
+set -e
+
+moon check --deny-warn
+moon test
