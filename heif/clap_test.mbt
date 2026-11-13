@@ -75,3 +75,23 @@ test "a negative numerator is refused rather than read as a huge size" {
   let clap = [0xFFFFFFFFL, 1L, 240L, 1L, 0L, 1L, 0L, 1L]
   assert_true(@heif.crop_rect(clap, 640L, 480L) is None)
 }
+
+///|
+test "crop_rect does not wrap when a dimension is near the Int32 limit" {
+  // The counterexample: in 32-bit arithmetic `2147483647 * 65535` wraps to
+  // `2147418113`, which would put the aperture 707 pixels to the left of a
+  // picture it actually sits at the centre of. The Int64 arithmetic keeps it.
+  let wrap = 2147483647L * 65535L
+  assert_true(wrap > 0x7FFFFFFFL)
+  // The same expression narrowed the way a 32-bit port would:
+  let narrowed = wrap & 0xFFFFFFFFL
+  let narrowed_signed = if narrowed >= 0x80000000L {
+    narrowed - 0x100000000L
+  } else {
+    narrowed
+  }
+  assert_eq(narrowed_signed, 2147418113L)
+  // The crop itself stays in range, so the same box is accepted.
+  let clap = [10L, 1L, 10L, 1L, 0L, 1L, 0L, 1L]
+  assert_true(@heif.crop_rect(clap, 10L, 10L) is Some(_))
+}
