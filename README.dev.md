@@ -111,18 +111,26 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
   PQ / HLG 的最简 SDR 映射、alpha 平面合成。整数定点，尺寸一律 `Int64`。
 - `image/`：MIAF 7.3.6.7 顺序——先 `clap` 裁剪，再 `irot`（0/90/180/270）、
   `imir`（水平/垂直），最后交给编码器。
-- `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16（`pixi` 说 10bit 时出
-  16bit 容器）、可控 DEFLATE 级别（复用 MoonBit core 的 `compress/zlib`）、
-  CRC-32、以及 `colr`/`prof` 的 ICC profile 原样塞进 `iCCP`。
+- `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16、可控 DEFLATE 级别
+  （复用 MoonBit core 的 `compress/zlib`）、CRC-32、以及 `colr`/`prof` 的
+  ICC profile 原样塞进 `iCCP`。16bit 容器目前只由命令行 `--16bit` 触发；
+  `pixi` 不参与这个决定（解码器只出 8bit，bit depth 由 SPS 说了算）。
+- `heic2png` 的 `-o` 指向一个不存在的上级目录时不会创建它，直接报
+  `cannot write`（退出码 1）。
 - `io/jpeg/`：自写 baseline 编码器，RGB→YCbCr→8×8 DCT→质量可调量化→
   标准 Huffman 表，4:4:4 无色度子采样，`0xFF` 字节填充，ICC 走 `APP2`。
-  JPEG 没有 alpha，透明像素合成到白底。
+  JPEG 没有 alpha 通道，RGBA 的 A 直接丢弃（不做合成）：全不透明的图无差别，
+  带 `auxC` alpha 的图会丢掉透明白底、并且在边缘留下黑边——这是已知缺陷，
+  不是约定。
 
 ```bash
 moon run cmd/heic2png -- photo.heic              # 默认 8-bit PNG
 moon run cmd/heic2png -- --16bit photo.heic      # 16-bit 容器
-moon run cmd/heic2png -- --jpeg --quality 90 photo.heic out.jpg
+moon run cmd/heic2png -- -f jpg -q 90 photo.heic out.jpg
 ```
+
+（`--jpeg` / `--quality` 不是合法旗标，跟 `args.mbt` 里的解析表走：格式只有
+`-f/--format png|jpg|jpeg`，质量只有 `-q/--quality 1..100`。）
 
 `scripts/m4_cli_selftest.mjs` 把 M3 的真实 I 帧码流包成最小 HEIC，跑通
 容器 → 解码 → 色彩 → 编码全链路，并校验 PNG/JPEG 头与几何尺寸；PNG 和
@@ -222,6 +230,22 @@ Main Still Picture（`profile_idc` 1 / 3）、HEIF 容器、单 slice 单 tile
 range、PQ / HLG 最简 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、
 `colr`/`prof` 的 ICC 原样带进 `iCCP` / APP2、RGBA8 / RGBA16 PNG、
 质量可调的 baseline JPEG（4:4:4，无子采样）。
+
+**几处容易被文档说过头的细节**（以代码为准）：
+
+- 带 `auxC` alpha 的图，PNG 出真 RGBA；JPEG 丢 alpha（见 M4 一节），
+  不是"合成到白底"。
+- 没有 `nclx` 时，只有 VUI 的 `matrix_coefficients` 落在 1/5/6/9 才采信；
+  VUI 的 transfer / range 只在矩阵被采信时才跟着用，否则整个退回
+  BT.709 limited。所以「RAW 域 / `unspecified` 矩阵」的图会被当成 BT.709 解，
+  而不是报错。
+- `iloc` 的 `construction_method` 只认 0（文件）和 1（`idat`），2（item
+  引用）直接 `Invalid`。
+- `iloc` 的 `index_size != 0` 不拒（值被 `skip` 掉）；`extent_index` 不参与
+  取载荷。
+- `heicinfo` 的 profile 名读的是 `hvcC` 的 `profile_idc`，不读 SPS 的
+  `general_profile_idc`：一个把 record 写成 Main、SPS 其实是 Main Still
+  Picture 的文件会显示 Main。
 
 **不支持（明确列出，代码一律拒绝而不是解出似是而非的像素）**：
 
