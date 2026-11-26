@@ -135,7 +135,10 @@ pub fn HeifFile::item_payload(
 
   if it.extents.length() == 1 {
     let e = it.extents[0]
-    let off = it.base_offset + e.off
+    let off = match checked_extent_offset(it.base_offset, e.off, size) {
+      Ok(v) => v
+      Err(_) => return Err(Invalid)
+    }
     let end = match extent_len(off, e, size) {
       Ok(length) => off + length
       Err(_) => return Err(Invalid)
@@ -150,7 +153,10 @@ pub fn HeifFile::item_payload(
 
   let out : Array[Byte] = []
   for e in it.extents {
-    let off = it.base_offset + e.off
+    let off = match checked_extent_offset(it.base_offset, e.off, size) {
+      Ok(v) => v
+      Err(_) => return Err(Invalid)
+    }
     let end = match extent_len(off, e, size) {
       Ok(length) => off + length
       Err(_) => return Err(Invalid)
@@ -182,6 +188,22 @@ fn extent_len(
 }
 
 ///|
+/// Resolve an `iloc` offset without letting a wrapped `Int64` sum slip past
+/// the bounds check. `size` comes from a `Bytes` length, so both operands are
+/// at most 32 bits once this guard passes.
+#warnings("-result_error_return")
+fn checked_extent_offset(
+  base : Int64,
+  off : Int64,
+  size : Int64,
+) -> Result[Int64, HeifError] {
+  if base < 0L || off < 0L || base > size || off > size || base + off > size {
+    return Err(Invalid)
+  }
+  Ok(base + off)
+}
+
+///|
 /// The absolute offset of the primary item's first extent, or -1 when it has
 /// none.
 ///
@@ -190,12 +212,20 @@ fn extent_len(
 pub fn HeifFile::primary_image_offset(self : HeifFile) -> Int64 {
   match self.meta.items.get(self.meta.primary) {
     None => -1L
-    Some(it) =>
+    Some(it) => {
       if it.extents.length() == 0 {
-        -1L
-      } else {
-        it.base_offset + it.extents[0].off
+        return -1L
       }
+      let size = match it.construction {
+        0 => self.data.length().to_int64()
+        1 => self.meta.idat.length().to_int64()
+        _ => return -1L
+      }
+      match checked_extent_offset(it.base_offset, it.extents[0].off, size) {
+        Ok(v) => v
+        Err(_) => -1L
+      }
+    }
   }
 }
 

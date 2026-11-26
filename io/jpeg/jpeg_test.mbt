@@ -157,3 +157,34 @@ test "pure white/black blocks stay deterministic" {
   assert_true(black.length() > 0)
   assert_true(a.length() > 0)
 }
+
+///|
+test "alpha is composited over white before JPEG conversion" {
+  assert_eq(@jpeg.over_white_component(37, 255), 37)
+  assert_eq(@jpeg.over_white_component(0, 0), 255)
+  assert_eq(@jpeg.over_white_component(200, 0), 255)
+  assert_eq(@jpeg.over_white_component(0, 128), 127)
+  let mid = @jpeg.over_white_component(100, 128)
+  assert_true(mid > 100 && mid < 255)
+}
+
+///|
+test "transparent pixels still produce a valid JPEG" {
+  let data : Array[Byte] = []
+  for i in 0..<(8 * 8) {
+    let rv : Int32 = 10
+    let gv : Int32 = 20
+    let bv : Int32 = 30
+    let alpha : Int32 = if i % 2 == 0 { 0 } else { 128 }
+    data.push(rv.to_byte())
+    data.push(gv.to_byte())
+    data.push(bv.to_byte())
+    data.push(alpha.to_byte())
+  }
+  let img = @image.rgba8(8L, 8L, Bytes::from_array(data))
+  let out = @jpeg.encode(img)
+  assert_true(@jpeg.has_soi(out))
+  assert_eq(out[out.length() - 2], b'\xFF')
+  assert_eq(out[out.length() - 1], b'\xD9')
+  assert_true(out.length() > 20)
+}

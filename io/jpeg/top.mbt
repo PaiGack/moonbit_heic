@@ -216,8 +216,17 @@ fn fdct(block : Array[Double]) -> Array[Double] {
 }
 
 ///|
+/// Composite one 8-bit component over opaque white, rounded to nearest:
+/// `c' = (c*a + 255*(255-a)) / 255`. The result stays in 0..255 for inputs in
+/// 0..255.
+pub fn over_white_component(c : Int32, a : Int32) -> Int32 {
+  (c * a + 255 * (255 - a) + 127) / 255
+}
+
+///|
 /// RGB → YCbCr (ITU T.871, full-range JPEG conversion), written into three
 /// sample arrays of `width * height` values, level-shifted to -128..127.
+/// Alpha is composited over white before conversion.
 fn rgb_to_ycbcr(
   image : @color.Rgba8,
 ) -> (Array[Double], Array[Double], Array[Double]) {
@@ -226,9 +235,10 @@ fn rgb_to_ycbcr(
   let cb = Array::make(n, 0.0)
   let cr = Array::make(n, 0.0)
   for i in 0..<n {
-    let r = image.data[i * 4].to_int().to_double()
-    let g = image.data[i * 4 + 1].to_int().to_double()
-    let b = image.data[i * 4 + 2].to_int().to_double()
+    let a = image.data[i * 4 + 3].to_int()
+    let r = over_white_component(image.data[i * 4].to_int(), a).to_double()
+    let g = over_white_component(image.data[i * 4 + 1].to_int(), a).to_double()
+    let b = over_white_component(image.data[i * 4 + 2].to_int(), a).to_double()
     yy[i] = 0.299 * r + 0.587 * g + 0.114 * b - 128.0
     cb[i] = -0.168736 * r - 0.331264 * g + 0.5 * b
     cr[i] = 0.5 * r - 0.418688 * g - 0.081312 * b

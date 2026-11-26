@@ -176,12 +176,12 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
   s.temporal_id_nesting = c.bit() != 0
   s.ptl = parse_profile_tier_level(c, true, s.max_sub_layers_minus1)
 
-  s.id = c.ue().reinterpret_as_int()
+  s.id = c.ue_nonneg()
   if s.id > 15 {
     raise Invalid
   }
 
-  s.chroma_format_idc = c.ue().reinterpret_as_int()
+  s.chroma_format_idc = c.ue_nonneg()
   if s.chroma_format_idc > 3 {
     raise Invalid
   }
@@ -201,8 +201,8 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     _ => ()
   }
 
-  s.pic_width_in_luma_samples = c.ue().reinterpret_as_int()
-  s.pic_height_in_luma_samples = c.ue().reinterpret_as_int()
+  s.pic_width_in_luma_samples = c.ue_nonneg()
+  s.pic_height_in_luma_samples = c.ue_nonneg()
   if s.pic_width_in_luma_samples == 0 ||
     s.pic_height_in_luma_samples == 0 ||
     s.pic_width_in_luma_samples > max_pic_size ||
@@ -211,22 +211,22 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
   }
 
   if c.bit() != 0 {
-    s.conf_win_left = c.ue().reinterpret_as_int()
-    s.conf_win_right = c.ue().reinterpret_as_int()
-    s.conf_win_top = c.ue().reinterpret_as_int()
-    s.conf_win_bottom = c.ue().reinterpret_as_int()
+    s.conf_win_left = c.ue_nonneg()
+    s.conf_win_right = c.ue_nonneg()
+    s.conf_win_top = c.ue_nonneg()
+    s.conf_win_bottom = c.ue_nonneg()
   }
   if s.cropped_width() == 0 || s.cropped_height() == 0 {
     raise Invalid
   }
 
-  s.bit_depth_luma = 8 + c.ue().reinterpret_as_int()
-  s.bit_depth_chroma = 8 + c.ue().reinterpret_as_int()
+  s.bit_depth_luma = 8 + c.ue_nonneg()
+  s.bit_depth_chroma = 8 + c.ue_nonneg()
   if s.bit_depth_luma > 16 || s.bit_depth_chroma > 16 {
     raise Invalid
   }
 
-  let log2_max_poc_lsb_minus4 = c.ue().reinterpret_as_int()
+  let log2_max_poc_lsb_minus4 = c.ue_nonneg()
   if log2_max_poc_lsb_minus4 > 12 {
     raise Invalid
   }
@@ -237,9 +237,9 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     start = 0
   }
   for _ in start..<(s.max_sub_layers_minus1 + 1) {
-    s.max_dec_pic_buffering = c.ue().reinterpret_as_int()
-    s.max_num_reorder_pics = c.ue().reinterpret_as_int()
-    s.max_latency_increase = c.ue().reinterpret_as_int()
+    s.max_dec_pic_buffering = c.ue_nonneg()
+    s.max_num_reorder_pics = c.ue_nonneg()
+    s.max_latency_increase = c.ue_nonneg()
     // 7.4.3.2.1 bounds reordering by the declared buffer, and A.4.2 bounds
     // MaxDpbSize above by 16 for every supported level.
     if s.max_dec_pic_buffering >= max_dpb_size ||
@@ -248,8 +248,8 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     }
   }
 
-  let log2_min_cb_size_minus3 = c.ue().reinterpret_as_int()
-  let log2_diff_max_min_cb_size = c.ue().reinterpret_as_int()
+  let log2_min_cb_size_minus3 = c.ue_nonneg()
+  let log2_diff_max_min_cb_size = c.ue_nonneg()
   if log2_min_cb_size_minus3 > 3 || log2_diff_max_min_cb_size > 3 {
     raise Invalid
   }
@@ -278,8 +278,8 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     ) /
     s.ctb_size_y
 
-  let log2_min_tb_size_minus2 = c.ue().reinterpret_as_int()
-  let log2_diff_max_min_tb_size = c.ue().reinterpret_as_int()
+  let log2_min_tb_size_minus2 = c.ue_nonneg()
+  let log2_diff_max_min_tb_size = c.ue_nonneg()
   if log2_min_tb_size_minus2 > 3 || log2_diff_max_min_tb_size > 3 {
     raise Invalid
   }
@@ -292,8 +292,8 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     raise Invalid
   }
 
-  s.max_tr_hier_inter = c.ue().reinterpret_as_int()
-  s.max_tr_hier_intra = c.ue().reinterpret_as_int()
+  s.max_tr_hier_inter = c.ue_nonneg()
+  s.max_tr_hier_intra = c.ue_nonneg()
 
   s.scaling_list_enabled = c.bit() != 0
   if s.scaling_list_enabled && c.bit() != 0 {
@@ -312,8 +312,8 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
       raise Invalid
     }
 
-    let log2_min_pcm_cb_size_minus3 = c.ue().reinterpret_as_int()
-    let log2_diff_max_min_pcm_cb_size = c.ue().reinterpret_as_int()
+    let log2_min_pcm_cb_size_minus3 = c.ue_nonneg()
+    let log2_diff_max_min_pcm_cb_size = c.ue_nonneg()
     if log2_min_pcm_cb_size_minus3 > 2 || log2_diff_max_min_pcm_cb_size > 2 {
       raise Invalid
     }
@@ -323,7 +323,7 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     s.pcm_loop_filter_disabled = c.bit() != 0
   }
 
-  let num_st_rps = c.ue().reinterpret_as_int()
+  let num_st_rps = c.ue_nonneg()
   if num_st_rps > max_short_term_rps {
     raise Invalid
   }
@@ -333,7 +333,7 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
 
   s.long_term_ref_pics_present = c.bit() != 0
   if s.long_term_ref_pics_present {
-    let n = c.ue().reinterpret_as_int()
+    let n = c.ue_nonneg()
     if n > max_long_term_ref_pics {
       raise Invalid
     }
@@ -481,18 +481,15 @@ fn parse_short_term_rps(
   if inter_pred {
     // 7.4.8: the set is predicted from an earlier one, which a later set may
     // still be written against.
-    let delta_idx = if idx == num_st_rps {
-      c.ue().reinterpret_as_int() + 1
-    } else {
-      1
-    }
-    if delta_idx > idx {
+    let delta_idx_minus1 = if idx == num_st_rps { c.ue_nonneg() } else { 0 }
+    if delta_idx_minus1 >= idx {
       raise Invalid
     }
+    let delta_idx = delta_idx_minus1 + 1
     let predicted_from = prev[idx - delta_idx]
 
     let sign = c.bit() != 0
-    let abs_delta_rps_minus1 = c.ue().reinterpret_as_int()
+    let abs_delta_rps_minus1 = c.ue_nonneg()
     if abs_delta_rps_minus1 >= 32768 {
       raise Invalid
     }
@@ -563,15 +560,15 @@ fn parse_short_term_rps(
     return rps
   }
 
-  let num_neg = c.ue().reinterpret_as_int()
-  let num_pos = c.ue().reinterpret_as_int()
+  let num_neg = c.ue_nonneg()
+  let num_pos = c.ue_nonneg()
   if num_neg > max_ref_pics_per_rps || num_pos > max_ref_pics_per_rps {
     raise Invalid
   }
 
   let mut poc = 0
   for _ in 0..<num_neg {
-    let d = c.ue().reinterpret_as_int()
+    let d = c.ue_nonneg()
     if d >= 32768 {
       raise Invalid
     }
@@ -582,7 +579,7 @@ fn parse_short_term_rps(
 
   poc = 0
   for _ in 0..<num_pos {
-    let d = c.ue().reinterpret_as_int()
+    let d = c.ue_nonneg()
     if d >= 32768 {
       raise Invalid
     }

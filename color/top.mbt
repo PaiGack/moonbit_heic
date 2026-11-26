@@ -307,18 +307,15 @@ pub fn ColorDescription::new(
 /// Widen an 8-bit RGBA picture to a 16-bit-per-channel one by replicating the
 /// byte into both halves of the 16-bit sample (PNG's rule for 8→16bit).
 ///
-/// `pixi` declaring 10bit is what makes the 16-bit container necessary; the
-/// decoder is 8-bit only, so this is an honest widening, not invented detail.
-///
-/// Known limit: doubling a 16384x16384 RGBA8 buffer lands exactly on 2^31,
-/// where `to_int()` would wrap. No HEIC still is that large (and this port
-/// cannot decode one), so there is no guard here; the sizes stay `Int64` so
-/// an upper bound can be added above this function if that ever changes.
-pub fn Rgba8::to_rgba16(self : Rgba8) -> Bytes {
-  let out = FixedArray::make(
-    (self.data.length().to_int64() * 2L).to_int(),
-    b'\x00',
-  )
+/// The 16-bit container is selected only by the CLI `--16bit` flag; `pixi`
+/// does not trigger this widening. The decoder is 8-bit only.
+pub fn Rgba8::to_rgba16(self : Rgba8) -> Bytes raise ColorError {
+  let out_len = self.data.length().to_int64() * 2L
+  let declared = self.width * self.height * 8L
+  if out_len > 2147483647L || declared > 2147483647L {
+    raise InvalidGeometry
+  }
+  let out = FixedArray::make(out_len.to_int(), b'\x00')
   for i in 0..<self.data.length() {
     out[i * 2] = self.data[i]
     out[i * 2 + 1] = self.data[i]

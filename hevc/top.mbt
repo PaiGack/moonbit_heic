@@ -21,7 +21,7 @@ pub suberror UnsupportedProfile {
   UnsupportedProfile(
     profile_idc~ : Int32,
     chroma_format_idc~ : Int32,
-    bit_depth_luma~ : Int32
+    bit_depth_luma~ : Int32,
   )
 }
 

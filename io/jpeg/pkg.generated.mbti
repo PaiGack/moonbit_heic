@@ -28,6 +28,8 @@ pub let eoi : Array[Int32]
 
 pub fn has_soi(Bytes) -> Bool
 
+pub fn over_white_component(Int32, Int32) -> Int32
+
 pub let quant_chroma : Array[Int32]
 
 pub let quant_luma : Array[Int32]

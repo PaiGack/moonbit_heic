@@ -39,6 +39,8 @@ pub fn ConvertError::exit_code(self : ConvertError) -> Int32 {
 pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   let file = match @heif.parse(data) {
     Ok(f) => f
+    Err(@heif.Unsupported) =>
+      return Err(Unsupported("unsupported HEIF container feature"))
     Err(_) => return Err(Input("invalid HEIF container"))
   }
   let item = match file.primary_image() {

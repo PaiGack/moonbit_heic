@@ -84,6 +84,12 @@ fn Meta::parse_pitm(self : Meta, payload : Bytes) -> Unit raise Invalid {
 }
 
 ///|
+let max_iloc_items : Int32 = 1 << 20
+
+///|
+let max_iloc_extents : Int64 = 1L << 20
+
+///|
 /// Reads `iloc`.
 ///
 /// The one trap worth a note: after the `dref` pair the extents follow, and a
@@ -111,16 +117,20 @@ fn Meta::parse_iloc(self : Meta, payload : Bytes) -> Unit raise Invalid {
       raise Invalid
     }
   }
+  if off_size == 0 && len_size == 0 && base_size == 0 && index_size == 0 {
+    raise Invalid
+  }
 
   let mut count = r.u16()
   if header.version == 2 {
     r.pos = r.pos - 2
     count = r.u32().reinterpret_as_int()
   }
-  if r.err {
+  if r.err || count < 0 || count > max_iloc_items {
     raise Invalid
   }
 
+  let mut total_extents = 0L
   for _ in 0..<count {
     let id = if header.version < 2 {
       r.u16().to_int64()
@@ -135,6 +145,13 @@ fn Meta::parse_iloc(self : Meta, payload : Bytes) -> Unit raise Invalid {
     r.skip(2)
     it.base_offset = r.uint(base_size)
     let n = r.u16()
+    if r.err {
+      raise Invalid
+    }
+    total_extents = total_extents + n.to_int64()
+    if total_extents > max_iloc_extents {
+      raise Invalid
+    }
     for _ in 0..<n {
       r.skip(index_size)
       let off = r.uint(off_size)

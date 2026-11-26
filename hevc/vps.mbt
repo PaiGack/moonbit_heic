@@ -68,14 +68,14 @@ pub fn parse_vps_rbsp(rbsp : Bytes) -> VPS raise Error {
     v.max_latency_increase.push(0)
   }
   for i in start..<(v.max_sub_layers_minus1 + 1) {
-    v.max_dec_pic_buffering[i] = c.ue().reinterpret_as_int()
-    v.max_num_reorder_pics[i] = c.ue().reinterpret_as_int()
-    v.max_latency_increase[i] = c.ue().reinterpret_as_int()
+    v.max_dec_pic_buffering[i] = c.ue_nonneg()
+    v.max_num_reorder_pics[i] = c.ue_nonneg()
+    v.max_latency_increase[i] = c.ue_nonneg()
   }
 
   let max_layer_id = c.bits(6).reinterpret_as_int()
 
-  let num_layer_sets_minus1 = c.ue().reinterpret_as_int()
+  let num_layer_sets_minus1 = c.ue_nonneg()
   if num_layer_sets_minus1 > 1023 {
     raise Invalid
   }
@@ -90,7 +90,7 @@ pub fn parse_vps_rbsp(rbsp : Bytes) -> VPS raise Error {
       ignore(c.ue())
     }
 
-    let num_hrd = c.ue().reinterpret_as_int()
+    let num_hrd = c.ue_nonneg()
     if num_hrd > 1024 {
       raise Invalid
     }

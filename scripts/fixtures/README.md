@@ -52,9 +52,9 @@ M2 解的是 HEVC 码流本身，输入是 `.h265` 而不是 `.heic`。三个验
 
 | 文件 | 覆盖的点 |
 |---|---|
-| `1080p.h265` | 1920x1088（crop 到 1080）、CTB 64、10 个 P 帧 |
-| `ctu64_128x128.h265` | 128x128、CTB 64、`sign_data_hiding`、IDR + P 两片 |
-| `tu8.h265` | 16x16、最小变换块 8x8、带 prefix SEI |
+| `1080p.h265` | SPS 1920x1088、crop 后 1080、60x34 CTB 网格；Main 8bit 4:2:0；1 个 I 片 + 9 个 P 片 |
+| `ctu64_128x128.h265` | 128x128、CTB 64、Main 8bit 4:2:0；PPS 开启 `sign_data_hiding`；IDR I + P 两片 |
+| `tu8.h265` | 16x16、CTB 16、Main 8bit 4:2:0；最大 TU 8x8；带 prefix SEI；仅 1 个 I 片 |
 
 三个都是 Main（8bit 4:2:0）。10bit 的 `10bit_128x128.h265` 不在集合里：
 `parse_sps` 以 `UnsupportedProfile(2, 1, 10)` 拒掉它，那是一条单测而不是固件。

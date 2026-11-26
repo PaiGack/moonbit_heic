@@ -90,8 +90,16 @@ pub async fn run(opts : @convert.Options) -> Int32 {
       }
     }
   }
+  if files.length() == 0 {
+    write_err("heic2png: no HEIC/HEIF files found in the inputs\n")
+    return @convert.exit_input
+  }
+  if files.length() > 1 && opts.output is Some(_) {
+    write_err("heic2png: -o is only valid with a single input\n")
+    return @convert.exit_input
+  }
   let mut worst = @convert.exit_ok
-  if files.length() <= 1 {
+  if files.length() == 1 {
     for f in files {
       let out_path = match opts.output {
         None => @convert.default_output(f, opts.format)
@@ -113,7 +121,13 @@ pub async fn run(opts : @convert.Options) -> Int32 {
         tg.spawn_bg(allow_failure=true) <| () => {
           defer sem.release()
           let out_path = @convert.default_output(f, opts.format)
-          results[i] = convert_one(f, out_path, opts)
+          let code = convert_one(f, out_path, opts) catch {
+            _ => {
+              write_err("heic2png: \{f}: conversion failed\n")
+              @convert.exit_decode
+            }
+          }
+          results[i] = code
         }
       }
     }

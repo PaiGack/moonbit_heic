@@ -175,3 +175,19 @@ test "a short colour plane is refused, not read past its end" {
     },
   )
 }
+
+///|
+test "to_rgba16 refuses a widened size that would wrap Int32" {
+  let img : @color.Rgba8 = { width: 16384L, height: 16384L, data: b"", }
+  assert_true(
+    try {
+      ignore(img.to_rgba16())
+      false
+    } catch {
+      @color.InvalidGeometry => true
+      _ => false
+    },
+  )
+  let wrapped : Int32 = 16384 * 16384 * 4 * 2
+  assert_eq(wrapped, -2147483648)
+}

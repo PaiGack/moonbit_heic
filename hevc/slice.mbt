@@ -255,7 +255,7 @@ pub fn parse_slice_header_rbsp(
     h.no_output_of_prior_pics = c.bit() != 0
   }
 
-  h.pps_id = c.ue().reinterpret_as_int()
+  h.pps_id = c.ue_nonneg()
   if h.pps_id != pps.id {
     raise Invalid
   }
@@ -289,7 +289,7 @@ pub fn parse_slice_header_rbsp(
   if !h.dependent_slice_segment {
     c.skip(pps.num_extra_slice_header_bits)
 
-    let t = c.ue().reinterpret_as_int()
+    let t = c.ue_nonneg()
     if t > 2 {
       raise Invalid
     }
@@ -353,9 +353,9 @@ pub fn parse_slice_header_rbsp(
 
     if h.slice_type.code() != 2 {
       if c.bit() != 0 {
-        h.num_ref_idx_l0_active = c.ue().reinterpret_as_int() + 1
+        h.num_ref_idx_l0_active = c.ue_nonneg() + 1
         if h.slice_type.code() == 0 {
-          h.num_ref_idx_l1_active = c.ue().reinterpret_as_int() + 1
+          h.num_ref_idx_l1_active = c.ue_nonneg() + 1
         }
       }
 
@@ -393,7 +393,7 @@ pub fn parse_slice_header_rbsp(
           h.num_ref_idx_l1_active
         }
         if active > 1 {
-          h.collocated_ref_idx = c.ue().reinterpret_as_int()
+          h.collocated_ref_idx = c.ue_nonneg()
           if h.collocated_ref_idx >= active {
             raise Invalid
           }
@@ -411,7 +411,7 @@ pub fn parse_slice_header_rbsp(
         )
       }
 
-      let n = c.ue().reinterpret_as_int()
+      let n = c.ue_nonneg()
       if n > 4 {
         raise Invalid
       }
@@ -462,13 +462,13 @@ pub fn parse_slice_header_rbsp(
   }
 
   if pps.tiles_enabled || pps.entropy_coding_sync {
-    let n = c.ue().reinterpret_as_int()
+    let n = c.ue_nonneg()
     if n.to_int64() > num_ctbs {
       raise Invalid
     }
 
     if n > 0 {
-      let len_minus1 = c.ue().reinterpret_as_int()
+      let len_minus1 = c.ue_nonneg()
       if len_minus1 > 31 {
         raise Invalid
       }
@@ -485,7 +485,7 @@ pub fn parse_slice_header_rbsp(
   }
 
   if pps.slice_header_extension_present {
-    let n = c.ue().reinterpret_as_int()
+    let n = c.ue_nonneg()
     if n < 0 || n.to_int64() > rbsp.length().to_int64() {
       raise Invalid
     }
@@ -578,9 +578,9 @@ fn parse_long_term_rps(c : GetBits, sps : SPS) -> LongTermRPS raise Error {
 
   let mut num_sps = 0
   if sps.lt_ref_pic_poc_lsb.length() > 0 {
-    num_sps = c.ue().reinterpret_as_int()
+    num_sps = c.ue_nonneg()
   }
-  let num_pics = c.ue().reinterpret_as_int()
+  let num_pics = c.ue_nonneg()
 
   if num_sps > sps.lt_ref_pic_poc_lsb.length() ||
     num_sps + num_pics > max_long_term_ref_pics {
@@ -608,13 +608,7 @@ fn parse_long_term_rps(c : GetBits, sps : SPS) -> LongTermRPS raise Error {
 
     let present = c.bit() != 0
     lt.delta_poc_msb_present.push(present)
-    lt.delta_poc_msb_cycle.push(
-      if present {
-        c.ue().reinterpret_as_int()
-      } else {
-        0
-      },
-    )
+    lt.delta_poc_msb_cycle.push(if present { c.ue_nonneg() } else { 0 })
   }
 
   lt
@@ -631,7 +625,7 @@ fn parse_pred_weight_table(
 ) -> PredWeightTable raise Error {
   let w = empty_pred_weight_table()
 
-  let denom = c.ue().reinterpret_as_int()
+  let denom = c.ue_nonneg()
   if denom > 7 {
     raise Invalid
   }

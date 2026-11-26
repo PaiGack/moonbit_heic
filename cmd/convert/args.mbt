@@ -77,12 +77,13 @@ pub fn Options::default() -> Options {
 /// The `heic2png` usage line, kept here so the parser and the printer never
 /// disagree about which flags exist.
 pub fn usage() -> String {
-  "usage: heic2png [-f png|jpg] [-q 1-100] [-o out] [-j N] [--16bit] <input|dir>...\n" +
-  "  -f, --format   output format (default png; -f jpg implies .jpg)\n" +
+  "usage: heic2png [-f png|jpg|jpeg] [-q 1-100] [-o out] [-j N] [--16bit] <input|dir>...\n" +
+  "  -f, --format   output format (default png; jpg/jpeg implies .jpg)\n" +
   "  -q, --quality  JPEG quality 1..100 (default 85)\n" +
-  "  -o             output path for a single input\n" +
+  "  -o, --output   output path for a single file input\n" +
   "  -j, --jobs     directory batch concurrency (default 4)\n" +
   "  --16bit        write a 16-bit PNG container\n" +
+  "  --             treat the rest as positional inputs\n" +
   "  --help, -h     print this help\n" +
   "exit: 0 ok / 1 input unreadable / 2 unsupported profile / 3 decode failed\n"
 }
@@ -94,22 +95,28 @@ fn parse_uint(
   lo : Int32,
   hi : Int32,
 ) -> Result[Int32, String] {
-  let mut value = 0
+  let limit = hi.to_int64()
+  let mut value : Int64 = 0L
   let mut valid = text.length() > 0
   for c in text {
     if c >= '0' && c <= '9' {
-      value = value * 10 + c.to_int() - '0'.to_int()
-      if value > hi {
+      let digit = (c.to_int() - '0'.to_int()).to_int64()
+      if !valid || value > (limit - digit) / 10L {
         valid = false
+      } else {
+        value = value * 10L + digit
+        if value > limit {
+          valid = false
+        }
       }
     } else {
       valid = false
     }
   }
-  if !valid || value < lo {
+  if !valid || value < lo.to_int64() {
     return Err("invalid \{label} (expected \{lo}..\{hi})")
   }
-  Ok(value)
+  Ok(value.to_int())
 }
 
 ///|
@@ -123,9 +130,20 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
   let mut quality = 85
   let mut bit16 = false
   let mut jobs = 4
+  let mut literal = false
   let mut i = 0
   while i < args.length() {
     let arg = args[i]
+    if literal {
+      inputs.push(arg)
+      i += 1
+      continue
+    }
+    if arg == "--" {
+      literal = true
+      i += 1
+      continue
+    }
     if arg == "--help" || arg == "-h" {
       return Ok({ ..opts, help: true, })
     }
@@ -174,10 +192,12 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
   if inputs.length() == 0 {
     return Ok({ ..opts, help: true, })
   }
-  // Two positionals are the original M4 spelling `heic2png in.heic out.png`;
-  // more than two is a multi-file batch, where `-o` has no meaning.
+  // Two positionals are the original M4 spelling `heic2png in.heic out.png`
+  // only when the second one actually looks like an encoded image. Anything
+  // else is a two-file batch; treating it as an output would overwrite the
+  // second input.
   let paths = inputs
-  if paths.length() == 2 {
+  if paths.length() == 2 && is_output_name(paths[1]) {
     if output is Some(_) {
       return Err("use either -o or a positional output, not both")
     }
@@ -214,4 +234,14 @@ pub fn default_output(input : String, format : Format) -> String {
 pub fn is_heic_name(name : String) -> Bool {
   let lower = name.to_lower()
   lower.has_suffix(".heic") || lower.has_suffix(".heif")
+}
+
+///|
+/// Whether a positional argument is an encoded output name rather than a
+/// second HEIC input.
+fn is_output_name(name : String) -> Bool {
+  let lower = name.to_lower()
+  lower.has_suffix(".png") ||
+  lower.has_suffix(".jpg") ||
+  lower.has_suffix(".jpeg")
 }

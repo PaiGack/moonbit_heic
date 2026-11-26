@@ -119,9 +119,9 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
   `cannot write`（退出码 1）。
 - `io/jpeg/`：自写 baseline 编码器，RGB→YCbCr→8×8 DCT→质量可调量化→
   标准 Huffman 表，4:4:4 无色度子采样，`0xFF` 字节填充，ICC 走 `APP2`。
-  JPEG 没有 alpha 通道，RGBA 的 A 直接丢弃（不做合成）：全不透明的图无差别，
-  带 `auxC` alpha 的图会丢掉透明白底、并且在边缘留下黑边——这是已知缺陷，
-  不是约定。
+  JPEG 没有 alpha 通道，编码前会把 RGBA 按 alpha 合成到白底
+  （`c' = (c*a + 255*(255-a))/255`，整数近似），透明区域编码为白色，
+  不再留黑边。
 
 ```bash
 moon run cmd/heic2png -- photo.heic              # 默认 8-bit PNG
@@ -129,12 +129,13 @@ moon run cmd/heic2png -- --16bit photo.heic      # 16-bit 容器
 moon run cmd/heic2png -- -f jpg -q 90 photo.heic out.jpg
 ```
 
-（`--jpeg` / `--quality` 不是合法旗标，跟 `args.mbt` 里的解析表走：格式只有
-`-f/--format png|jpg|jpeg`，质量只有 `-q/--quality 1..100`。）
+（`--jpeg` 不是旗标；格式用 `-f/--format png|jpg|jpeg`，质量用
+`-q/--quality 1..100`。解析表在 `cmd/convert/args.mbt`。）
 
 `scripts/m4_cli_selftest.mjs` 把 M3 的真实 I 帧码流包成最小 HEIC，跑通
-容器 → 解码 → 色彩 → 编码全链路，并校验 PNG/JPEG 头与几何尺寸；PNG 和
-JPEG 的像素另由 Pillow 外部解码验收。
+容器 → 解码 → 色彩 → 编码全链路，但只校验 PNG/JPEG 的容器标记与声明几何。
+像素级验收走 `scripts/e2e/` 的独立 JS 参考实现，对 PNG 逐像素/PSNR 比较；
+JPEG 目前没有外部独立解码的像素验收，这是已知的验证缺口。
 
 ## 为什么不再需要 `safe/`
 
@@ -195,9 +196,9 @@ grid / P·B 帧 / 多 slice / tiles / WPP 归 2；Main 8bit 4:2:0 I 帧解坏了
 
 `heic2png` 的目录批量用 `moonbitlang/core/async` 的 task group +
 semaphore 限并发（`-j N`，默认 4）：每个 `.heic`/`.heif` 独立出图，
-`-o` 只对单输入有效，最坏退出码作为进程状态。参数表、错误分类、退出码
-都在 `cmd/convert/`（`moon test` 里 248 条用例覆盖），进程胶水在
-`cmd/cli/`。
+`-o` 只对单文件输入有效，最坏退出码作为进程状态。参数表在
+`cmd/convert/args_test.mbt` 有单元测试；错误分类与退出码主要由
+`scripts/e2e/` 覆盖，进程胶水在 `cmd/cli/`。
 
 ## 端到端验收（`scripts/e2e/`）
 
@@ -233,8 +234,8 @@ range、PQ / HLG 最简 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha�
 
 **几处容易被文档说过头的细节**（以代码为准）：
 
-- 带 `auxC` alpha 的图，PNG 出真 RGBA；JPEG 丢 alpha（见 M4 一节），
-  不是"合成到白底"。
+- 带 `auxC` alpha 的图，PNG 出真 RGBA；JPEG 按 alpha 合成到白底
+  （见 M4 一节），输出本身不含 alpha 通道。
 - 没有 `nclx` 时，只有 VUI 的 `matrix_coefficients` 落在 1/5/6/9 才采信；
   VUI 的 transfer / range 只在矩阵被采信时才跟着用，否则整个退回
   BT.709 limited。所以「RAW 域 / `unspecified` 矩阵」的图会被当成 BT.709 解，

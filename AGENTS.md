@@ -87,5 +87,7 @@ You can browse and install extra skills here:
 ## CI
 
 `.cnb.yml` runs `moon check --deny-warn`, `moon test`, `moon info` (fails if
-`.mbti` files drift), `moon fmt --check`, and the parity harness self-test on
+`.mbti` files drift, including newly generated but untracked ones),
+`moon fmt --check`, the parity harness self-test, `scripts/ci/golden.sh`
+(golden fixture drift guard) and `scripts/ci/e2e.sh` (end-to-end smoke) on
 every push and pull request.

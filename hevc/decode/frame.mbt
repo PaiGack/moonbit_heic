@@ -42,9 +42,16 @@ pub fn Yuv420p8::total_samples(self : Yuv420p8) -> Int64 {
 }
 
 ///|
+let max_frame_index : Int64 = 2147483647L
+
+///|
+let max_frame_bytes : Int64 = 268435456L
+
+///|
 /// A freshly allocated, zeroed picture buffer for a sequence. This is the
 /// part of decode_i_frame that is already byte-exact: the plane sizes come
 /// from FrameBuffer (Int64) and are narrowed to allocation indices here.
+/// A tiny malicious SPS must not be able to request hundreds of megabytes.
 pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
   let w = sps.pic_width_in_luma_samples.to_int64()
   let h = sps.pic_height_in_luma_samples.to_int64()
@@ -52,6 +59,11 @@ pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
     return Err(InvalidStream)
   }
   let fb = FrameBuffer::new(w, h, sps.sub_width_c, sps.sub_height_c)
+  if fb.total_size() > max_frame_bytes ||
+    fb.luma_size > max_frame_index ||
+    fb.chroma_size > max_frame_index {
+    return Err(InvalidStream)
+  }
   let luma = fb.luma_size.to_int()
   let chroma = fb.chroma_size.to_int()
   Ok({
@@ -109,19 +121,19 @@ pub fn decode_i_frame(
       return Err(NotISlice)
     }
   }
-  let frame = match alloc_frame(sps) {
-    Ok(f) => f
-    Err(e) => return Err(e)
-  }
   // Single slice, single tile: M3's CTU loop decodes the first I slice's
   // RBSP into the picture. A second slice is a separate CABAC substream this
-  // increment does not stitch, so refuse it rather than decode a half frame.
+  // increment does not stitch, so refuse it before allocating a picture.
   if au.slices.length() != 1 {
     return Err(NotImplemented)
   }
   let slice = au.slices[0].header
   if slice.dependent_slice_segment || slice.entry_point_offsets.length() > 0 {
     return Err(NotImplemented)
+  }
+  let frame = match alloc_frame(sps) {
+    Ok(f) => f
+    Err(e) => return Err(e)
   }
   let input = match ctu_frame_input(sps, pps, slice, au.slices[0].nal.rbsp) {
     Ok(v) => v

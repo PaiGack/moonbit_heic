@@ -91,6 +91,18 @@ fn GetBits::ue(self : GetBits) -> UInt32 {
 }
 
 ///|
+/// Read an unsigned Exp-Golomb value that must fit in a non-negative `Int32`.
+/// `ue()` yields `UInt32`; reinterpreting a value above `Int32::MAX` as `Int`
+/// would silently produce a negative number and defeat upper-bound checks.
+fn GetBits::ue_nonneg(self : GetBits) -> Int32 raise Error {
+  let v = self.ue().reinterpret_as_int()
+  if v < 0 {
+    raise Invalid
+  }
+  v
+}
+
+///|
 /// `se(v)` of 9.2: the signed Exp-Golomb code.
 fn GetBits::se(self : GetBits) -> Int32 {
   let v = self.ue()

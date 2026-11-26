@@ -37,6 +37,27 @@ test "plane sizes are computed in 64 bits" {
 }
 
 ///|
+test "a 16384x16384 frame is refused before allocation" {
+  let fb = @decode.FrameBuffer::new(16384L, 16384L, 2, 2)
+  assert_true(fb.total_size() > 268435456L)
+  let au = idr_au()
+  let huge = {
+    ..au.sps,
+    pic_width_in_luma_samples: 16384,
+    pic_height_in_luma_samples: 16384,
+  }
+  assert_true(
+    match @decode.alloc_frame(huge) {
+      Err(InvalidStream) => true
+      _ => false
+    },
+  )
+  // 32-bit counterexample: an RGBA16 widening of this picture wraps to INT_MIN.
+  let wrapped : Int32 = 16384 * 16384 * 4 * 2
+  assert_eq(wrapped, -2147483648)
+}
+
+///|
 test "a zero-sized picture is an invalid stream" {
   let au = idr_au()
   let zero = { ..au.sps, pic_width_in_luma_samples: 0, }

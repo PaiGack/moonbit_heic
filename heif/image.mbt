@@ -130,13 +130,8 @@ fn HeifFile::aperture_of(
 }
 
 ///|
-/// The colour description of an item.
-///
-/// The bitstream's VUI declares one, and a `colr` box replaces it whole — but
-/// only the `nclx` half does; an ICC profile travels alongside rather than
-/// instead. A grid without a description of its own takes its first tile's.
-fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
-  let ci : ColorInfo = {
+fn default_color_info() -> ColorInfo {
+  {
     primaries: 2,
     transfer: 2,
     matrix: 2,
@@ -144,6 +139,31 @@ fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
     icc: None,
     has_nclx: false,
   }
+}
+
+///|
+/// The colour description of an item.
+///
+/// The bitstream's VUI declares one, and a `colr` box replaces it whole — but
+/// only the `nclx` half does; an ICC profile travels alongside rather than
+/// instead. A grid without a description of its own takes its first tile's.
+/// `visited` keeps a malformed `dimg` cycle from recursing forever.
+fn HeifFile::color_of_visited(
+  self : HeifFile,
+  it : Item,
+  visited : Array[Int64],
+) -> ColorInfo {
+  let mut already = false
+  for id in visited {
+    if id == it.id {
+      already = true
+    }
+  }
+  if already {
+    return default_color_info()
+  }
+  visited.push(it.id)
+  let ci : ColorInfo = default_color_info()
   let mut nclx = None
   let mut icc = None
   for (index, _) in it.props {
@@ -174,7 +194,7 @@ fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
         None => continue
         Some(t) => t
       }
-      let tc = self.color_of(t)
+      let tc = self.color_of_visited(t, visited)
       if nclx is None && tc.has_nclx {
         nclx = Some(tc)
       }
@@ -197,6 +217,11 @@ fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
   }
   ci.icc = icc
   ci
+}
+
+///|
+fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
+  self.color_of_visited(it, [])
 }
 
 ///|

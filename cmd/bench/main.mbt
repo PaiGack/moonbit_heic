@@ -1,7 +1,7 @@
 // Backend bench driver. Times N pure `convert()` calls over the baked-in
 // 64x64 HEIC (fixture.mbt) and prints the per-call wall time and output size.
 // No async / fs / stdio APIs, so it compiles on native, wasm, wasm-gc and js:
-// this is what the M5 "three backends" performance record measures.
+// this is what the M5 "four backends" performance record measures.
 
 ///|
 fn parse_iters(text : String) -> Int32 {

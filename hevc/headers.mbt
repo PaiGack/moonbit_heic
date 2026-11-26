@@ -128,17 +128,19 @@ fn parse_scaling_list_data(c : GetBits, sl : ScalingList) -> Unit raise Error {
     let mut matrix_id = 0
     while matrix_id < max_scaling_list_mats {
       if c.bit() == 0 {
-        let delta = c.ue().reinterpret_as_int() * step
-        if delta > matrix_id {
+        let raw = c.ue_nonneg()
+        let delta = raw.to_int64() * step.to_int64()
+        if delta > matrix_id.to_int64() {
           raise Invalid
         }
+        let d = delta.to_int()
 
         matrix_id = matrix_id + step
-        if delta == 0 {
+        if d == 0 {
           continue
         }
 
-        let copy_from = matrix_id - step - delta
+        let copy_from = matrix_id - step - d
         sl.sl[size_id][matrix_id - step] = sl.sl[size_id][copy_from]
         if size_id > 1 {
           sl.dc[size_id - 2][matrix_id - step] = sl.dc[size_id - 2][copy_from]
@@ -334,7 +336,7 @@ fn parse_hrd(
 
     let mut cpb_cnt = 1
     if !low_delay {
-      let n = c.ue().reinterpret_as_int()
+      let n = c.ue_nonneg()
       if n > 31 {
         raise Invalid
       }

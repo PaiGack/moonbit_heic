@@ -119,8 +119,8 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
     log2_sao_offset_scale_chroma: 0,
   }
 
-  p.id = c.ue().reinterpret_as_int()
-  p.sps_id = c.ue().reinterpret_as_int()
+  p.id = c.ue_nonneg()
+  p.sps_id = c.ue_nonneg()
   if p.id > 63 || p.sps_id > 15 {
     raise Invalid
   }
@@ -130,8 +130,8 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
   p.num_extra_slice_header_bits = c.bits(3).reinterpret_as_int()
   p.sign_data_hiding_enabled = c.bit() != 0
   p.cabac_init_present = c.bit() != 0
-  p.num_ref_idx_l0_default_active = c.ue().reinterpret_as_int() + 1
-  p.num_ref_idx_l1_default_active = c.ue().reinterpret_as_int() + 1
+  p.num_ref_idx_l0_default_active = c.ue_nonneg() + 1
+  p.num_ref_idx_l1_default_active = c.ue_nonneg() + 1
   if p.num_ref_idx_l0_default_active > 16 ||
     p.num_ref_idx_l1_default_active > 16 {
     raise Invalid
@@ -143,7 +143,7 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
 
   p.cu_qp_delta_enabled = c.bit() != 0
   if p.cu_qp_delta_enabled {
-    p.diff_cu_qp_delta_depth = c.ue().reinterpret_as_int()
+    p.diff_cu_qp_delta_depth = c.ue_nonneg()
   }
 
   p.cb_qp_offset = c.se()
@@ -163,19 +163,21 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
   p.entropy_coding_sync = c.bit() != 0
 
   if p.tiles_enabled {
-    p.num_tile_columns = c.ue().reinterpret_as_int() + 1
-    p.num_tile_rows = c.ue().reinterpret_as_int() + 1
-    if p.num_tile_columns > max_tile_columns || p.num_tile_rows > max_tile_rows {
+    let cols_minus1 = c.ue_nonneg()
+    let rows_minus1 = c.ue_nonneg()
+    if cols_minus1 >= max_tile_columns || rows_minus1 >= max_tile_rows {
       raise Invalid
     }
+    p.num_tile_columns = cols_minus1 + 1
+    p.num_tile_rows = rows_minus1 + 1
 
     p.uniform_spacing = c.bit() != 0
     if !p.uniform_spacing {
       for _ in 0..<(p.num_tile_columns - 1) {
-        p.column_width_minus1.push(c.ue().reinterpret_as_int())
+        p.column_width_minus1.push(c.ue_nonneg())
       }
       for _ in 0..<(p.num_tile_rows - 1) {
-        p.row_height_minus1.push(c.ue().reinterpret_as_int())
+        p.row_height_minus1.push(c.ue_nonneg())
       }
     }
 
@@ -206,7 +208,7 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
   }
 
   p.lists_modification_present = c.bit() != 0
-  p.log2_parallel_merge_level = c.ue().reinterpret_as_int() + 2
+  p.log2_parallel_merge_level = c.ue_nonneg() + 2
   p.slice_header_extension_present = c.bit() != 0
 
   let mut unparsed = false
@@ -219,15 +221,15 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
 
     if range_extension {
       if p.transform_skip_enabled {
-        p.log2_max_transform_skip_size = c.ue().reinterpret_as_int() + 2
+        p.log2_max_transform_skip_size = c.ue_nonneg() + 2
       }
 
       p.cross_component_prediction = c.bit() != 0
 
       p.chroma_qp_offset_list = c.bit() != 0
       if p.chroma_qp_offset_list {
-        p.diff_cu_chroma_qp_offset_depth = c.ue().reinterpret_as_int()
-        p.chroma_qp_offset_list_len = c.ue().reinterpret_as_int() + 1
+        p.diff_cu_chroma_qp_offset_depth = c.ue_nonneg()
+        p.chroma_qp_offset_list_len = c.ue_nonneg() + 1
         if p.chroma_qp_offset_list_len > max_chroma_qp_offsets {
           raise Invalid
         }
@@ -237,8 +239,8 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
         }
       }
 
-      p.log2_sao_offset_scale_luma = c.ue().reinterpret_as_int()
-      p.log2_sao_offset_scale_chroma = c.ue().reinterpret_as_int()
+      p.log2_sao_offset_scale_luma = c.ue_nonneg()
+      p.log2_sao_offset_scale_chroma = c.ue_nonneg()
     }
 
     // Parsed to keep the extension in step, but not applied.
@@ -261,6 +263,10 @@ pub fn PPS::resolve_tile_geometry(self : PPS, sps : SPS) -> Unit raise Error {
   let w = sps.pic_width_in_ctbs
   let h = sps.pic_height_in_ctbs
 
+  if w <= 0L || h <= 0L || self.num_tile_columns < 1 || self.num_tile_rows < 1 {
+    raise Invalid
+  }
+
   if !self.tiles_enabled {
     self.col_widths_in_ctbs = [w]
     self.row_heights_in_ctbs = [h]
@@ -270,6 +276,14 @@ pub fn PPS::resolve_tile_geometry(self : PPS, sps : SPS) -> Unit raise Error {
   // The tile counts are bounded by the picture in CTBs, so comparing them is
   // a comparison of `Int` against `Int64` and not an arithmetic step.
   if self.num_tile_columns.to_int64() > w || self.num_tile_rows.to_int64() > h {
+    raise Invalid
+  }
+
+  if !self.uniform_spacing &&
+    (
+      self.column_width_minus1.length() != self.num_tile_columns - 1 ||
+      self.row_height_minus1.length() != self.num_tile_rows - 1
+    ) {
     raise Invalid
   }
 

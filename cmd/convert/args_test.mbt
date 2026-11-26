@@ -153,6 +153,52 @@ test "usage documents every flag and the exit codes" {
   for flag in ["-f", "-q", "-o", "-j", "--16bit", "--help"] {
     assert_eq(u.contains(flag), true)
   }
+  assert_eq(u.contains("png|jpg|jpeg"), true)
+  assert_eq(u.contains("--format"), true)
+  assert_eq(u.contains("--quality"), true)
   assert_eq(u.contains("0 ok"), true)
   assert_eq(u.contains("3 decode failed"), true)
+}
+
+///|
+test "two HEIC positionals are a batch, not an output path" {
+  let o = ok(@convert.parse_args(["a.heic", "b.heic"]))
+  assert_eq(o.inputs.length(), 2)
+  assert_eq(o.inputs[0], "a.heic")
+  assert_eq(o.inputs[1], "b.heic")
+  assert_eq(o.output, None)
+  // The M4 spelling still works when the second name is an encoded image.
+  let p = ok(@convert.parse_args(["a.heic", "OUT.PNG"]))
+  assert_eq(p.inputs.length(), 1)
+  assert_eq(p.output, Some("OUT.PNG"))
+}
+
+///|
+test "-- ends flag parsing so leading-dash filenames work" {
+  let o = ok(@convert.parse_args(["--", "-photo.heic", "-second.heic"]))
+  assert_eq(o.inputs.length(), 2)
+  assert_eq(o.inputs[0], "-photo.heic")
+  assert_eq(o.inputs[1], "-second.heic")
+}
+
+///|
+test "numeric flags reject values that overflow Int32" {
+  for args in [["-q", "4294967297", "a.heic"], ["-j", "4294967297", "a.heic"]] {
+    match @convert.parse_args(args) {
+      Err(_) => ()
+      Ok(_) => panic()
+    }
+  }
+  assert_eq(ok(@convert.parse_args(["-q", "100", "a.heic"])).quality, 100)
+  assert_eq(ok(@convert.parse_args(["-j", "64", "a.heic"])).jobs, 64)
+}
+
+///|
+test "container Unsupported keeps the unsupported exit bucket" {
+  let data = b"\x00\x00\x00\x0cftypisom" + b"\x00\x00\x00\x08mini"
+  let opts = ok(@convert.parse_args(["a.heic"]))
+  match @convert.convert(data, opts) {
+    Err(e) => assert_eq(e.exit_code(), @convert.exit_unsupported)
+    Ok(_) => panic()
+  }
 }
