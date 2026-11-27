@@ -98,3 +98,11 @@ export function psnr(actual, expected) {
   if (mse === 0) return Infinity;
   return 10 * Math.log10((255 * 255) / mse);
 }
+
+///|
+export function mae(actual, expected) {
+  if (actual.length !== expected.length) throw new Error(`length ${actual.length} != ${expected.length}`);
+  let total = 0;
+  for (let i = 0; i < actual.length; i++) total += Math.abs(actual[i] - expected[i]);
+  return total / actual.length;
+}

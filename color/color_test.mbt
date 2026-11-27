@@ -220,7 +220,7 @@ fn yuv601_full_range_reference(
 
 ///|
 test "8-bit 601 full range matches the integer formula exactly" {
-  let d = @color.ColorDescription::default()
+  let d = @color.ColorDescription::new(6, 1, true)
   let m = @color.ColorMatrix::from_matrix_coefficients(6)
   // Black, white, neutral grey, the four saturated corners, and a few
   // mid-tone combinations that exercise both signs of Cb/Cr.
@@ -254,7 +254,7 @@ test "8-bit 601 full range matches the integer formula exactly" {
 test "8-bit 601 full range is dense: every YUV corner is the formula" {
   // Sweep a coarse cube so an accidental switch to the general path (which
   // rounds differently by up to one code value) is caught, not just probed.
-  let d = @color.ColorDescription::default()
+  let d = @color.ColorDescription::new(6, 1, true)
   let m = @color.ColorMatrix::from_matrix_coefficients(6)
   for y in [0, 33, 128, 222, 255] {
     for u in [0, 33, 128, 222, 255] {
@@ -270,7 +270,7 @@ test "8-bit 601 full range is dense: every YUV corner is the formula" {
 
 ///|
 test "the 601 integer path is clipped, never wrapped" {
-  let d = @color.ColorDescription::default()
+  let d = @color.ColorDescription::new(6, 1, true)
   let m = @color.ColorMatrix::from_matrix_coefficients(6)
   // Y=255 with the largest Cr push would land above 255; Y=0 with the
   // largest negative push below 0. Both must clip, not wrap around.
@@ -281,12 +281,15 @@ test "the 601 integer path is clipped, never wrapped" {
 }
 
 ///|
-test "no-nclx default is 601 full range sRGB" {
+test "no-nclx default is BT.709 limited range" {
+  // Pinned by measurement against libheif 1.23.7, not by reading its
+  // `set_sRGB_defaults()`: an 8-bit item without `colr` decodes to BT.709
+  // limited-range samples, and reading it as 601 full range costs ~16 dB on
+  // every such conformance file (C001 42.13 -> 26.35, C013 43.32 -> 24.39).
   let d = @color.ColorDescription::default()
-  assert_eq(d.matrix, 6)
-  assert_eq(d.transfer, 13)
-  assert_true(d.full_range)
-  // sRGB transfer is a pass-through, so the default leaves samples alone.
+  assert_eq(d.matrix, 1)
+  assert_eq(d.transfer, 1)
+  assert_false(d.full_range)
   assert_eq(@color.apply_transfer(d, 200), 200)
 }
 
@@ -298,4 +301,27 @@ test "BT.709 full range does not take the 601 integer path" {
   let a = @color.yuv_to_rgb(d, m, 100, 60, 200)
   let b = yuv601_full_range_reference(100, 60, 200)
   assert_true(a != b)
+}
+
+///|
+test "the 601 integer path keys off the declared matrix, not the weights" {
+  // A description that says BT.709 while a BT.601 `ColorMatrix` is handed in
+  // beside it must not be converted with the BT.601 full-range formula: the
+  // path is chosen by what the file declares, so the two inputs cannot
+  // disagree about the range silently.
+  let declared709 = @color.ColorDescription::new(1, 1, true)
+  let m601 = @color.ColorMatrix::from_matrix_coefficients(6)
+  let m709 = @color.ColorMatrix::from_matrix_coefficients(1)
+  // Same declaration, two matrices: the general path must answer differently,
+  // while the 601 integer formula would answer the same for both.
+  assert_true(
+    @color.yuv_to_rgb(declared709, m601, 100, 60, 200) !=
+    @color.yuv_to_rgb(declared709, m709, 100, 60, 200),
+  )
+  // Matrix 5 (BT.470BG) shares the 601 weights, so it does take the path.
+  let declared5 = @color.ColorDescription::new(5, 1, true)
+  assert_eq(
+    @color.yuv_to_rgb(declared5, m601, 100, 60, 200),
+    yuv601_full_range_reference(100, 60, 200),
+  )
 }

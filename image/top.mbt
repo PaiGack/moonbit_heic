@@ -387,7 +387,8 @@ pub fn render16(input : RenderInput16) -> @color.Rgba16 raise Error {
 ///|
 /// Build a `ColorDescription` from the `colr` box fields. Without `nclx` the
 /// item declares no colour at all, so the decoder's default description
-/// applies; the bitstream VUI is not a substitute for a declaration.
+/// applies. An ICC-only `colr` is not a matrix declaration either: it is
+/// carried through to the output container verbatim, uninterpreted.
 pub fn color_from_colr(
   matrix : Int32,
   transfer : Int32,
