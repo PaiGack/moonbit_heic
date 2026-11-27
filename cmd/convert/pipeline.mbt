@@ -61,12 +61,13 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   }
   let picture = decoded.frame
   let frame = picture.frame
-  // Declared colour wins; otherwise every picture is read with the
-  // decoder's default. The bitstream VUI is deliberately not consulted: a
-  // `colr`-less file does not declare its colour, and the reference decoder
-  // falls back to the sRGB default rather than to whatever the encoder
-  // happened to put in the VUI. Grabbing the VUI here instead would apply a
-  // different matrix and range than the file's declared absence implies.
+  // Declared colour wins; otherwise every picture is read with the decoder's
+  // default (BT.709 limited range, see `ColorDescription::default`). The
+  // bitstream VUI is deliberately not consulted for that fallback: a
+  // `colr`-less file does not declare its colour, and an encoder's VUI is not
+  // a declaration. For the reference decoder's own 8-bit output the VUI
+  // happens to say the same thing as the default, so this only matters for
+  // the streams where it does not — and there the declared value wins anyway.
   let desc = if item.color.has_nclx {
     @color.ColorDescription::new(
       item.color.matrix,

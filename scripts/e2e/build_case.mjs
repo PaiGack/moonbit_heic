@@ -5,18 +5,32 @@
 // YUV->RGB conversion of that YUV (see reference.mjs), not the MoonBit colour
 // code under test.
 //
-//   node scripts/e2e/build_case.mjs <case-name> <out.heic> [out.ref.yuv]
+//   node scripts/e2e/build_case.mjs <case-name> <out.heic> [out.ref.yuv] [--no-colr] [--matrix N]
 //
-// `colr` is BT.709 / BT.709 / BT.709 limited range, so the reference and the
-// CLI agree on the matrix by construction, and the PSNR measures the decoder
-// + PNG encoder rather than a colour-management disagreement.
+// `colr` defaults to BT.709 / BT.709 / BT.709 limited range, so the reference
+// and the CLI agree on the matrix by construction, and the PSNR measures the
+// decoder + PNG encoder rather than a colour-management disagreement.
+//
+// `--no-colr` drops the `colr` box entirely, which is how a camera/`unspecified
+// colour` item looks: the CLI then takes `ColorDescription::default()` and the
+// BT.709 limited-range reference still applies, so the same PSNR bar covers the
+// no-declaration fallback too. `--matrix N` writes `nclx` with matrix
+// coefficients N (and full range) for the declared-colour paths.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const [name, heicOut, yuvOut] = process.argv.slice(2);
-if (!name || !heicOut) throw new Error("usage: node build_case.mjs <case> <out.heic> [out.yuv]");
+const argv = process.argv.slice(2);
+const flags = argv.filter((a) => a.startsWith("--"));
+const positional = argv.filter((a) => !a.startsWith("--"));
+const [name, heicOut, yuvOut] = positional;
+if (!name || !heicOut) {
+  throw new Error("usage: node build_case.mjs <case> <out.heic> [out.yuv] [--no-colr] [--matrix N]");
+}
+const noColr = flags.includes("--no-colr");
+const matrixArg = flags.find((f) => f.startsWith("--matrix="));
+const matrix = matrixArg ? Number(matrixArg.split("=")[1]) : 1;
 
 const golden = JSON.parse(readFileSync(join(root, "scripts/frame_golden.json"), "utf8"));
 const c = golden.cases.find((x) => x.name === name);
@@ -90,14 +104,17 @@ const ispe = full("ispe", 0, 0, (() => {
   const p = Buffer.alloc(8); p.writeUInt32BE(width, 0); p.writeUInt32BE(height, 4); return p;
 })());
 // nclx: primaries=1 (BT.709), transfer=1 (BT.709), matrix=1 (BT.709), limited.
-const colr = box("colr", Buffer.from([
-  0x6e, 0x63, 0x6c, 0x78,
-  0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
-]));
-const ipco = box("ipco", Buffer.concat([hvcC, ispe, colr]));
-const ipma = full("ipma", 0, 0, Buffer.concat([
-  Buffer.from([0, 0, 0, 1]), Buffer.from([0, 1, 3, 0x01, 0x02, 0x03]),
-]));
+const nclx = Buffer.alloc(11);
+nclx.write("nclx", 0, "ascii");
+nclx.writeUInt16BE(1, 4); // primaries
+nclx.writeUInt16BE(1, 6); // transfer
+nclx.writeUInt16BE(matrix, 8);
+nclx[10] = 0; // limited range
+const colr = box("colr", nclx);
+const props = noColr ? [hvcC, ispe] : [hvcC, ispe, colr];
+const ipco = box("ipco", Buffer.concat(props));
+const assoc = Buffer.from([0, 1, props.length, ...[...Array(props.length).keys()].map((i) => i + 1)]);
+const ipma = full("ipma", 0, 0, Buffer.concat([Buffer.from([0, 0, 0, 1]), assoc]));
 const iprp = box("iprp", Buffer.concat([ipco, ipma]));
 const infe = full("infe", 2, 0, Buffer.concat([
   Buffer.from([0, 1]), Buffer.from([0, 0]), Buffer.from("hvc1", "ascii"), Buffer.from([0]),

@@ -61,15 +61,21 @@ pub(all) struct ColorDescription {
 }
 
 ///|
-/// The default an item with no `nclx` gets.
+/// The default an item with no `nclx` gets: BT.709, limited range.
 ///
-/// This is the sRGB-ish default the reference decoder installs when nothing
-/// declares colour: BT.601 matrix, sRGB transfer, full range. It is a
-/// decoder policy, not a guess from the bitstream: a `colr`-less HEIC does
-/// not say what its samples mean, so the samples are read the way libheif
-/// reads them.
+/// A `colr`-less HEIC says nothing about its samples, so this is a decoder
+/// policy rather than a guess from the bitstream. libheif 1.23.7 does declare
+/// an sRGB default of its own (matrix 6, full range), and applying that here
+/// was measured against the reference decoder: it made every 8-bit
+/// `unspecified colour` picture worse, not better (C001/C002/C003/C009 went
+/// from 42.13 dB to 26.35 dB, C013 43.32 to 24.39, C053 44.47 to 27.90,
+/// MIAF007 42.96 to 25.08). libheif does not in fact decode those items with
+/// its declared default — its output matches this description, and so does
+/// the SPS VUI the items carry — so the observed agreement is what is pinned
+/// here. `scripts/ci/psnr.mjs` measures a `colr`-less fixture against an
+/// independent BT.709 limited-range reference so this cannot drift silently.
 pub fn ColorDescription::default() -> ColorDescription {
-  { matrix: 6, transfer: 13, full_range: true, }
+  { matrix: 1, transfer: 1, full_range: false, }
 }
 
 ///|
@@ -177,18 +183,23 @@ fn clamp8(v : Int64) -> Int32 {
 }
 
 ///|
-/// Integer-exact BT.601 full-range YUV→RGB, in the 8.8 fixed-point form the
-/// reference decoder's fast path uses for 8-bit full-range stills.
+/// Integer-exact BT.601 full-range YUV→RGB, in the 8.8 fixed-point form a
+/// decoder's fast path uses for 8-bit full-range stills.
 ///
 /// `Cb`/`Cr` are centred at 128 and the luma term passes straight through, so
-/// there is no range rescaling: this is the `matrix_coefficients = 6`,
+/// there is no range rescaling: this is the `matrix_coefficients = 5/6`,
 /// `full_range = 1` case of H.273 and nothing else. Coefficients are
 /// `round(256 * 2(1-Kb)) = 454`, `round(256 * 2(1-Kr)) = 359`,
 /// `round(256 * 2Kb(1-Kb)/Kg) = 88`, `round(256 * 2Kr(1-Kr)/Kg) = 183`.
 ///
 /// The result differs from the general fixed-point path below by at most one
-/// code value; it is spelled out separately because that is the rounding the
-/// reference output is compared against.
+/// code value, and by exactly one in the code values where the reference
+/// rounds the other way (`...51.8` style ties). Only a file that actually
+/// declares BT.601 *and* full range may take it: measured against libheif
+/// 1.23.7, the dedicated path and the general path agree on 6:1 full range
+/// while differing from the reference by ≤1, and no path here agrees with the
+/// reference on the streams libheif reads with limited-range BT.709. Keeping
+/// the dedicated path is therefore a rounding choice, not the 42 dB gap.
 fn yuv601_full_range_8bit(
   y : Int32,
   u : Int32,
@@ -219,7 +230,12 @@ pub fn yuv_to_rgb(
   u : Int32,
   v : Int32,
 ) -> (Int32, Int32, Int32) {
-  if desc.full_range && matrix.kr == 19595 && matrix.kb == 7471 {
+  // The dedicated path is selected by what the file declares, not by the
+  // weights it happens to name: picking it off `kr`/`kb` alone would also
+  // catch a caller that passes a description whose matrix field disagrees
+  // with the `ColorMatrix` beside it, and silently convert that sample with
+  // the wrong range.
+  if desc.full_range && (desc.matrix == 5 || desc.matrix == 6) {
     return yuv601_full_range_8bit(y, u, v)
   }
   let (yy, uu, vv) = if desc.full_range {
