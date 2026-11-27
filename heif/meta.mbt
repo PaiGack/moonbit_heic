@@ -100,15 +100,13 @@ let max_iloc_extents : Int64 = 1L << 20
 fn Meta::parse_iloc(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
-  let sizes = r.u8()
-  let off_size = sizes >> 4
-  let len_size = sizes & 0xf
-  let base_size = r.u8()
-  let base_size = base_size >> 4
-  let mut index_size = 0
-  if header.version >= 1 {
-    index_size = r.u8() & 0xf
-  }
+  // The four size nibbles are packed into one 16-bit word, not two bytes;
+  // version 1/2 use the low nibble for index_size.
+  let sizes = r.u16()
+  let off_size = (sizes >> 12) & 0xf
+  let len_size = (sizes >> 8) & 0xf
+  let base_size = (sizes >> 4) & 0xf
+  let index_size = if header.version >= 1 { sizes & 0xf } else { 0 }
   if r.err {
     raise Invalid
   }

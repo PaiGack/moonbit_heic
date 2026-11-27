@@ -36,6 +36,7 @@ test "the one-line summary reports raw metadata sizes" {
     payload: b"1234",
     transform: { angle: 0, mirror: None, },
     grid: None,
+    overlay: None,
     tiles: [],
     alpha: None,
   }

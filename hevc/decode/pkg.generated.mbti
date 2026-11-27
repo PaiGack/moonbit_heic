@@ -57,6 +57,8 @@ pub fn recon_params(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader) -> ReconParams
 
 pub fn stitch_grid(Array[GridTile], Int32, Int32, Int64, Int64) -> Result[Yuv420p, GridError]
 
+pub fn stitch_overlay(Array[GridTile], Array[(Int64, Int64)], Int64, Int64, Array[Int32]) -> Result[Yuv420p, GridError]
+
 pub fn syntax_params(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader) -> SyntaxParams
 
 // Errors

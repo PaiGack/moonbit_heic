@@ -50,6 +50,8 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   }
   let decoded_result = if item.item_type == "grid" {
     decode_grid(file, item)
+  } else if item.item_type == "iovl" {
+    decode_iovl(file, item)
   } else {
     decode_single_item(file, item.id)
   }
@@ -84,11 +86,19 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   }
   let alpha = if item.item_type == "grid" {
     match decode_alpha(file, item) {
-      Some(a) => Some(a)
-      None => decode_grid_alpha(file, item, decoded.tiles)
+      Ok(Some(a)) => Some(a)
+      Ok(None) =>
+        match decode_grid_alpha(file, item, decoded.tiles) {
+          Ok(a) => a
+          Err(err) => return Err(err)
+        }
+      Err(err) => return Err(err)
     }
   } else {
-    decode_alpha(file, item)
+    match decode_alpha(file, item) {
+      Ok(a) => a
+      Err(err) => return Err(err)
+    }
   }
   let orientation = @image.Orientation::new(
     item.transform.angle,
@@ -399,38 +409,91 @@ fn decode_grid(
 }
 
 ///|
+///
+/// Decode every `dimg` layer and place it at the offset declared by the
+/// `iovl` payload. The overlay has no geometry of its own beyond its canvas.
+fn decode_iovl(
+  file : @heif.HeifFile,
+  item : @heif.ImageItem,
+) -> Result[DecodedGrid, ConvertError] {
+  let o = match item.overlay {
+    None => return Err(Unsupported("iovl item has no overlay payload"))
+    Some(o) => o
+  }
+  if item.tiles.length() == 0 {
+    return Err(Decode("overlay has no input images"))
+  }
+  let tiles : Array[DecodedFrame] = []
+  for id in item.tiles {
+    match decode_grid_tile(file, id) {
+      Ok(t) => tiles.push(t)
+      Err(err) => return Err(err)
+    }
+  }
+  let patches : Array[@decode.GridTile] = []
+  for t in tiles {
+    patches.push({
+      frame: t.frame,
+      x: t.x,
+      y: t.y,
+      width: t.width,
+      height: t.height,
+    })
+  }
+  let stitched = match
+    @decode.stitch_overlay(patches, o.offsets, o.width, o.height, o.background) {
+    Ok(frame) => frame
+    Err(_) => return Err(Decode("overlay layers could not be composed"))
+  }
+  let first = tiles[0]
+  Ok({
+    frame: {
+      frame: stitched,
+      x: 0L,
+      y: 0L,
+      width: stitched.width,
+      height: stitched.height,
+      matrix: first.matrix,
+      transfer: first.transfer,
+      full_range: first.full_range,
+    },
+    tiles,
+  })
+}
+
+///|
 /// A grid's alpha is either one full-size `auxl` item (handled by
 /// `decode_alpha`) or one alpha item per colour tile. The latter is the MIAF
-/// layout; any missing or mismatched alpha tile means "no alpha", never a
-/// partially composited picture.
+/// layout; a missing or mismatched alpha tile means "no alpha", but a tile
+/// that is declared and fails to decode must not silently become opaque.
 fn decode_grid_alpha(
   file : @heif.HeifFile,
   item : @heif.ImageItem,
   color_tiles : Array[DecodedFrame],
-) -> AlphaData? {
+) -> Result[AlphaData?, ConvertError] {
   let g = match item.grid {
-    None => return None
+    None => return Ok(None)
     Some(g) => g
   }
   if color_tiles.length() != item.tiles.length() {
-    return None
+    return Ok(None)
   }
   let patches : Array[@decode.GridTile] = []
   for i in 0..<item.tiles.length() {
     let id = match file.alpha_of(item.tiles[i]) {
-      None => return None
+      None => return Ok(None)
       Some(a) => a.id
     }
     let tile = match decode_grid_tile(file, id) {
       Ok(t) => t
-      Err(_) => return None
+      Err(err) => return Err(err)
     }
     let color = color_tiles[i]
     if tile.width != color.width ||
       tile.height != color.height ||
       tile.x != color.x ||
       tile.y != color.y {
-      return None
+      return Ok(None)
     }
     patches.push({
       frame: tile.frame,
@@ -442,11 +505,13 @@ fn decode_grid_alpha(
   }
   match @decode.stitch_grid(patches, g.rows, g.cols, g.width, g.height) {
     Ok(frame) =>
-      Some({
-        data: Bytes::from_array(frame.y),
-        bit_depth: frame.bit_depth_luma,
-      })
-    Err(_) => None
+      Ok(
+        Some({
+          data: Bytes::from_array(frame.y),
+          bit_depth: frame.bit_depth_luma,
+        }),
+      )
+    Err(_) => Err(Decode("cannot stitch grid alpha"))
   }
 }
 
@@ -461,18 +526,24 @@ priv struct AlphaData {
 /// Decode the `auxC` alpha item when the file links one. Its luma plane is
 /// the alpha channel; a decode failure simply means no alpha, matching
 /// libheif's "auxiliary image is optional" behaviour.
-fn decode_alpha(file : @heif.HeifFile, item : @heif.ImageItem) -> AlphaData? {
-  let id = match item.alpha {
-    None => return None
-    Some(a) => a
-  }
+fn decode_alpha_item(
+  file : @heif.HeifFile,
+  id : Int64,
+) -> Result[AlphaData, ConvertError] {
   let aux = match file.describe_item(id) {
     Ok(a) => a
-    Err(_) => return None
+    Err(@heif.Unsupported) =>
+      return Err(Unsupported("alpha item \{id} is unsupported"))
+    Err(_) => return Err(Decode("cannot describe alpha item \{id}"))
   }
   let cfg = match aux.hvc_c {
-    None => return None
+    None =>
+      return Err(Unsupported("alpha item \{id} has no HEVC configuration"))
     Some(c) => c
+  }
+  match validate_config(cfg) {
+    Ok(_) => ()
+    Err(err) => return Err(err)
   }
   let au = @hevc.parse_access_unit(
     aux.payload,
@@ -480,12 +551,38 @@ fn decode_alpha(file : @heif.HeifFile, item : @heif.ImageItem) -> AlphaData? {
     cfg.length_size,
     false,
   ) catch {
-    _ => return None
+    @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
+      return Err(
+        Unsupported(
+          "alpha item unsupported profile (idc=\{profile_idc}, chroma=\{chroma_format_idc}, depth=\{bit_depth_luma})",
+        ),
+      )
+    _ => return Err(Decode("cannot parse the alpha access unit"))
   }
-  match @decode.decode_i_frame(au.sps, au.pps, au) {
-    Ok(f) =>
-      Some({ data: Bytes::from_array(f.y), bit_depth: f.bit_depth_luma, })
-    Err(_) => None
+  if au.sps.bit_depth_luma < 8 ||
+    au.sps.bit_depth_luma > 16 ||
+    au.sps.chroma_format_idc != 1 {
+    return Err(Unsupported("alpha item outside 4:2:0, 8..16 bit"))
+  }
+  let f = match @decode.decode_i_frame(au.sps, au.pps, au) {
+    Ok(f) => f
+    Err(err) => return Err(decode_failure(err))
+  }
+  Ok({ data: Bytes::from_array(f.y), bit_depth: f.bit_depth_luma, })
+}
+
+///|
+fn decode_alpha(
+  file : @heif.HeifFile,
+  item : @heif.ImageItem,
+) -> Result[AlphaData?, ConvertError] {
+  let id = match item.alpha {
+    None => return Ok(None)
+    Some(a) => a
+  }
+  match decode_alpha_item(file, id) {
+    Ok(a) => Ok(Some(a))
+    Err(err) => Err(err)
   }
 }
 

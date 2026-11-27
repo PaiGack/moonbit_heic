@@ -103,6 +103,7 @@ pub fn HeifFile::is_hevc(Self) -> Bool
 pub fn HeifFile::item_payload(Self, Int64) -> Result[Bytes, HeifError]
 pub fn HeifFile::major_brand(Self) -> String
 pub fn HeifFile::metadata_of(Self, Int64) -> Array[Metadata]
+pub fn HeifFile::overlay_info(Self, Int64, Int32) -> Result[OverlayInfo, HeifError]
 pub fn HeifFile::primary_image(Self) -> Result[ImageItem, HeifError]
 pub fn HeifFile::primary_image_offset(Self) -> Int64
 pub fn HeifFile::primary_item(Self) -> Result[Item, HeifError]
@@ -126,6 +127,7 @@ pub(all) struct ImageItem {
   payload : Bytes
   transform : Transform
   grid : GridInfo?
+  overlay : OverlayInfo?
   tiles : Array[Int64]
   alpha : Int64?
 }
@@ -167,6 +169,13 @@ pub(all) struct Metadata {
 pub(all) enum MetadataKind {
   Exif
   Xmp
+}
+
+pub(all) struct OverlayInfo {
+  width : Int64
+  height : Int64
+  background : Array[Int32]
+  offsets : Array[(Int64, Int64)]
 }
 
 pub(all) struct Property {

@@ -42,7 +42,9 @@ pub(all) struct ImageItem {
   transform : Transform
   /// Set when the picture is a stitch of tiles rather than one coded frame.
   grid : GridInfo?
-  /// The item ids of the tiles, when it is a grid.
+  /// Set when the picture overlays several images onto one canvas.
+  overlay : OverlayInfo?
+  /// The item ids of the tiles, when it is a grid or overlay.
   tiles : Array[Int64]
   /// The auxiliary item carrying alpha, when the file has one.
   alpha : Int64?
@@ -77,7 +79,7 @@ fn HeifFile::item_size(
 /// configuration — a grid takes its first tile's, as libheif reads it.
 fn HeifFile::subsampling_of(self : HeifFile, it : Item) -> (Int64, Int64) {
   let mut cfg = self.meta.prop(it, "hvcC")
-  if cfg is None && it.typ == "grid" {
+  if cfg is None && (it.typ == "grid" || it.typ == "iovl") {
     let tiles = self.meta.refs_to("dimg", it.id)
     if tiles.length() > 0 {
       match self.meta.items.get(tiles[0]) {
@@ -277,6 +279,7 @@ pub fn HeifFile::describe_item(
   let cfg = self.meta.prop(it, "hvcC")
 
   let mut grid = None
+  let mut overlay = None
   let mut tiles = []
   if it.typ == "grid" {
     match self.grid_info(item_id) {
@@ -287,6 +290,13 @@ pub fn HeifFile::describe_item(
           Err(err) => return Err(err)
         }
       }
+      Err(err) => return Err(err)
+    }
+  } else if it.typ == "iovl" {
+    tiles = self.meta.refs_to("dimg", item_id)
+    guard tiles.length() > 0 else { return Err(Invalid) }
+    match self.overlay_info(item_id, tiles.length()) {
+      Ok(o) => overlay = Some(o)
       Err(err) => return Err(err)
     }
   }
@@ -303,7 +313,9 @@ pub fn HeifFile::describe_item(
   // A grid carries no configuration of its own; its tiles do, and the first
   // one speaks for all of them.
   let mut config_source = cfg
-  if config_source is None && it.typ == "grid" && tiles.length() > 0 {
+  if config_source is None &&
+    (it.typ == "grid" || it.typ == "iovl") &&
+    tiles.length() > 0 {
     match self.meta.items.get(tiles[0]) {
       None => ()
       Some(tile) => config_source = self.meta.prop(tile, "hvcC")
@@ -356,6 +368,7 @@ pub fn HeifFile::describe_item(
     payload,
     transform: self.transform_of(it),
     grid,
+    overlay,
     tiles,
     alpha,
   })

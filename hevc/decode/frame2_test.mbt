@@ -151,9 +151,9 @@ test "malformed tool bitstreams return DecodeError, never trap" {
 
 ///|
 test "multi-slice and WPP/tiles streams are refused, not half-decoded" {
-  // The Issue locks M3 to a single thread with no WPP/tiles. A second slice
-  // is its own CABAC substream, so decode_i_frame refuses it with
-  // NotImplemented rather than returning a half picture.
+  // A second slice is its own CABAC substream, so decode_i_frame refuses it
+  // with NotImplemented rather than returning a half picture. WPP and tiles
+  // remain outside this port's scope until a pixel-exact path exists.
   for c in @decode.frame2_cases {
     if c.name == "sao.h265" {
       let au = f2_au(c.stream)

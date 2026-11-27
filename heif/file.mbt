@@ -293,6 +293,71 @@ pub fn HeifFile::grid_tiles(
 }
 
 ///|
+/// The `iovl` payload: an RGB background and one signed (x, y) offset per
+/// `dimg` input image, in reference order (later layers cover earlier ones).
+pub(all) struct OverlayInfo {
+  width : Int64
+  height : Int64
+  background : Array[Int32]
+  offsets : Array[(Int64, Int64)]
+}
+
+///|
+/// Interpret a signed two's-complement field of `n` bytes.
+fn signed_field(value : Int64, n : Int32) -> Int64 {
+  let bits = n * 8
+  let sign = 1L << (bits - 1)
+  if (value & sign) != 0L {
+    value - (1L << bits)
+  } else {
+    value
+  }
+}
+
+///|
+/// Reads an `iovl` item's payload. Version 0 uses 2-byte fields, or 4-byte
+/// fields when flag 0 is set. The number of layers comes from `dimg`.
+#warnings("-result_error_return")
+pub fn HeifFile::overlay_info(
+  self : HeifFile,
+  item_id : Int64,
+  num_images : Int32,
+) -> Result[OverlayInfo, HeifError] {
+  let payload = self.item_payload(item_id)
+  let data = match payload {
+    Ok(data) => data
+    Err(err) => return Err(err)
+  }
+  guard data.length() >= 10 else { return Err(Invalid) }
+  let r = Reader::new(data)
+  let version = r.u8()
+  let flags = r.u8()
+  guard version == 0 else { return Err(Unsupported) }
+  let field_len : Int32 = if (flags & 1) != 0 { 4 } else { 2 }
+  let background : Array[Int32] = []
+  for _ in 0..<4 {
+    background.push(r.u16())
+  }
+  let width = r.uint(field_len)
+  let height = r.uint(field_len)
+  let offsets : Array[(Int64, Int64)] = []
+  for _ in 0..<num_images {
+    let x = signed_field(r.uint(field_len), field_len)
+    let y = signed_field(r.uint(field_len), field_len)
+    offsets.push((x, y))
+  }
+  if r.err ||
+    width <= 0L ||
+    height <= 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 ||
+    offsets.length() != num_images {
+    return Err(Invalid)
+  }
+  Ok({ width, height, background, offsets, })
+}
+
+///|
 /// The item linked to `item_id` by a `thmb` reference — a thumbnail.
 ///
 /// This is the one relation a caller needs to *skip*: without it, a file whose

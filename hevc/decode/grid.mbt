@@ -205,3 +205,160 @@ pub fn stitch_grid(
   }
   Ok(out)
 }
+
+///|
+/// Fill a plane with the overlay's neutral background. The `iovl` background
+/// is 16-bit RGB; the only case the conformance files use is black, but the
+/// conversion is kept general with BT.709 limited-range coefficients.
+fn fill_background(
+  plane : FixedArray[Byte],
+  bg : Int32,
+  chroma : Bool,
+  bit_depth : Int32,
+  bps : Int64,
+) -> Unit {
+  let level = if chroma {
+    let c = 128.0 + bg.to_double() * 224.0 / 65535.0 - 112.0
+    (c * (1L << (bit_depth - 8)).to_double()).round().to_int()
+  } else {
+    let y = 16.0 + bg.to_double() * 219.0 / 65535.0
+    (y * (1L << (bit_depth - 8)).to_double()).round().to_int()
+  }
+  let value = level.clamp(min=0, max=(1 << bit_depth) - 1).to_byte()
+  for i in 0..<(plane.length() / bps.to_int()) {
+    plane[i * bps.to_int()] = value
+  }
+}
+
+///|
+/// Compose `iovl` layers onto one canvas. Each layer keeps its own decoded
+/// rectangle and is placed at the signed offset from the overlay payload;
+/// layers later in the list cover earlier ones, and parts outside the canvas
+/// are clipped. 4:2:0 chroma cannot represent odd offsets, so those are
+/// rejected rather than silently shifted by half a chroma sample.
+#warnings("-result_error_return")
+pub fn stitch_overlay(
+  tiles : Array[GridTile],
+  offsets : Array[(Int64, Int64)],
+  width : Int64,
+  height : Int64,
+  background : Array[Int32],
+) -> Result[Yuv420p, GridError] {
+  if width <= 0L ||
+    height <= 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 ||
+    tiles.length() != offsets.length() ||
+    tiles.length() == 0 {
+    return Err(InvalidGrid)
+  }
+  let first = tiles[0]
+  let bps = first.frame.bytes_per_sample().to_int64()
+  let out = match
+    alloc_picture(
+      width,
+      height,
+      first.frame.bit_depth_luma,
+      first.frame.bit_depth_chroma,
+    ) {
+    Ok(out) => out
+    Err(_) => return Err(InvalidGrid)
+  }
+  if background.length() >= 3 {
+    let r = background[0]
+    let g = background[1]
+    let b = background[2]
+    let y16 = (0.2126 * r.to_double() +
+    0.7152 * g.to_double() +
+    0.0722 * b.to_double()).to_int()
+    let u16 = (-0.114572 * r.to_double() -
+    0.385428 * g.to_double() +
+    0.5 * b.to_double() +
+    128.0).to_int()
+    let v16 = (0.5 * r.to_double() -
+    0.454153 * g.to_double() -
+    0.045847 * b.to_double() +
+    128.0).to_int()
+    fill_background(out.y, y16, false, out.bit_depth_luma, bps)
+    fill_background(out.u, u16, true, out.bit_depth_chroma, bps)
+    fill_background(out.v, v16, true, out.bit_depth_chroma, bps)
+  }
+  for i in 0..<tiles.length() {
+    let tile = tiles[i]
+    if tile.frame.bit_depth_luma != out.bit_depth_luma ||
+      tile.frame.bit_depth_chroma != out.bit_depth_chroma {
+      return Err(MismatchedFormat)
+    }
+    let (raw_dx, raw_dy) = offsets[i]
+    let sx0 = tile.x + (if raw_dx < 0L { -raw_dx } else { 0L })
+    let sy0 = tile.y + (if raw_dy < 0L { -raw_dy } else { 0L })
+    let dx = raw_dx.max(0L)
+    let dy = raw_dy.max(0L)
+    let cw = (tile.width - (sx0 - tile.x)).min(width - dx)
+    let ch = (tile.height - (sy0 - tile.y)).min(height - dy)
+    if cw <= 0L || ch <= 0L || sx0 < tile.x || sy0 < tile.y {
+      continue
+    }
+    if dx % 2L != 0L || dy % 2L != 0L {
+      return Err(InvalidGeometry)
+    }
+    copy_plane(
+      tile.frame.y,
+      out.y,
+      sx0,
+      sy0,
+      dx,
+      dy,
+      cw,
+      ch,
+      tile.frame.width,
+      tile.frame.height,
+      width,
+      height,
+      1L,
+      1L,
+      bps,
+    ) catch {
+      _ => return Err(InvalidGeometry)
+    }
+    copy_plane(
+      tile.frame.u,
+      out.u,
+      sx0,
+      sy0,
+      dx,
+      dy,
+      cw,
+      ch,
+      tile.frame.width,
+      tile.frame.height,
+      width,
+      height,
+      2L,
+      2L,
+      bps,
+    ) catch {
+      _ => return Err(InvalidGeometry)
+    }
+    copy_plane(
+      tile.frame.v,
+      out.v,
+      sx0,
+      sy0,
+      dx,
+      dy,
+      cw,
+      ch,
+      tile.frame.width,
+      tile.frame.height,
+      width,
+      height,
+      2L,
+      2L,
+      bps,
+    ) catch {
+      _ => return Err(InvalidGeometry)
+    }
+  }
+  Ok(out)
+}

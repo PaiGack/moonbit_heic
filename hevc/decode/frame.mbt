@@ -181,7 +181,9 @@ pub fn decode_i_frame(
     return Err(NotImplemented)
   }
   let slice = au.slices[0].header
-  if slice.dependent_slice_segment || slice.entry_point_offsets.length() > 0 {
+  if slice.dependent_slice_segment ||
+    pps.tiles_enabled ||
+    pps.entropy_coding_sync {
     return Err(NotImplemented)
   }
   let frame = match alloc_frame(sps) {
