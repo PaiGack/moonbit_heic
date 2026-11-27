@@ -191,3 +191,111 @@ test "to_rgba16 refuses a widened size that would wrap Int32" {
   let wrapped : Int32 = 16384 * 16384 * 4 * 2
   assert_eq(wrapped, -2147483648)
 }
+
+///|
+/// The 8-bit BT.601 full-range path is a dedicated integer formula, not the
+/// general fixed-point one. Pin it value by value against a literal
+/// transcription of the formula so a change in either path is visible.
+fn yuv601_full_range_reference(
+  y : Int32,
+  u : Int32,
+  v : Int32,
+) -> (Int32, Int32, Int32) {
+  let clip = fn(v : Int32) -> Int32 {
+    if v < 0 {
+      0
+    } else if v > 255 {
+      255
+    } else {
+      v
+    }
+  }
+  let cb = u - 128
+  let cr = v - 128
+  let r = clip(y + ((359 * cr + 128) >> 8))
+  let g = clip(y + ((-88 * cb - 183 * cr + 128) >> 8))
+  let b = clip(y + ((454 * cb + 128) >> 8))
+  (r, g, b)
+}
+
+///|
+test "8-bit 601 full range matches the integer formula exactly" {
+  let d = @color.ColorDescription::default()
+  let m = @color.ColorMatrix::from_matrix_coefficients(6)
+  // Black, white, neutral grey, the four saturated corners, and a few
+  // mid-tone combinations that exercise both signs of Cb/Cr.
+  let triples = [
+    (0, 128, 128), // black
+    (255, 128, 128), // white
+    (126, 128, 128), // neutral mid grey
+    (81, 90, 240), // saturated red
+    (145, 54, 34), // saturated green
+    (41, 240, 110), // saturated blue
+    (16, 128, 128), // near-black luma
+    (235, 128, 128), // near-white luma
+    (128, 0, 0), // extreme Cb
+    (128, 0, 255), // extreme Cr
+    (128, 255, 255), // extreme Cb+Cr
+    (200, 60, 200),
+    (60, 200, 60),
+    (100, 100, 100),
+    (100, 160, 160),
+  ]
+  for t in triples {
+    let (y, u, v) = t
+    assert_eq(
+      @color.yuv_to_rgb(d, m, y, u, v),
+      yuv601_full_range_reference(y, u, v),
+    )
+  }
+}
+
+///|
+test "8-bit 601 full range is dense: every YUV corner is the formula" {
+  // Sweep a coarse cube so an accidental switch to the general path (which
+  // rounds differently by up to one code value) is caught, not just probed.
+  let d = @color.ColorDescription::default()
+  let m = @color.ColorMatrix::from_matrix_coefficients(6)
+  for y in [0, 33, 128, 222, 255] {
+    for u in [0, 33, 128, 222, 255] {
+      for v in [0, 33, 128, 222, 255] {
+        assert_eq(
+          @color.yuv_to_rgb(d, m, y, u, v),
+          yuv601_full_range_reference(y, u, v),
+        )
+      }
+    }
+  }
+}
+
+///|
+test "the 601 integer path is clipped, never wrapped" {
+  let d = @color.ColorDescription::default()
+  let m = @color.ColorMatrix::from_matrix_coefficients(6)
+  // Y=255 with the largest Cr push would land above 255; Y=0 with the
+  // largest negative push below 0. Both must clip, not wrap around.
+  let (r, _, _) = @color.yuv_to_rgb(d, m, 255, 128, 255)
+  assert_eq(r, 255)
+  let (r2, _, _) = @color.yuv_to_rgb(d, m, 0, 128, 0)
+  assert_eq(r2, 0)
+}
+
+///|
+test "no-nclx default is 601 full range sRGB" {
+  let d = @color.ColorDescription::default()
+  assert_eq(d.matrix, 6)
+  assert_eq(d.transfer, 13)
+  assert_true(d.full_range)
+  // sRGB transfer is a pass-through, so the default leaves samples alone.
+  assert_eq(@color.apply_transfer(d, 200), 200)
+}
+
+///|
+test "BT.709 full range does not take the 601 integer path" {
+  // The dedicated path is 601-only; BT.709 must still use the general one.
+  let d = @color.ColorDescription::new(1, 1, true)
+  let m = @color.ColorMatrix::from_matrix_coefficients(1)
+  let a = @color.yuv_to_rgb(d, m, 100, 60, 200)
+  let b = yuv601_full_range_reference(100, 60, 200)
+  assert_true(a != b)
+}

@@ -61,20 +61,17 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   }
   let picture = decoded.frame
   let frame = picture.frame
+  // Declared colour wins; otherwise every picture is read with the
+  // decoder's default. The bitstream VUI is deliberately not consulted: a
+  // `colr`-less file does not declare its colour, and the reference decoder
+  // falls back to the sRGB default rather than to whatever the encoder
+  // happened to put in the VUI. Grabbing the VUI here instead would apply a
+  // different matrix and range than the file's declared absence implies.
   let desc = if item.color.has_nclx {
     @color.ColorDescription::new(
       item.color.matrix,
       item.color.transfer,
       item.color.full_range,
-    )
-  } else if picture.matrix == 1 ||
-    picture.matrix == 5 ||
-    picture.matrix == 6 ||
-    picture.matrix == 9 {
-    @color.ColorDescription::new(
-      picture.matrix,
-      picture.transfer,
-      picture.full_range,
     )
   } else {
     @color.ColorDescription::default()
@@ -216,9 +213,6 @@ priv struct DecodedFrame {
   y : Int64
   width : Int64
   height : Int64
-  matrix : Int32
-  transfer : Int32
-  full_range : Bool
 }
 
 ///|
@@ -334,16 +328,7 @@ fn decode_grid_tile(
     y + h > frame.height {
     return Err(Decode("tile rectangle leaves the decoded picture"))
   }
-  Ok({
-    frame,
-    x,
-    y,
-    width: w,
-    height: h,
-    matrix: au.sps.matrix_coefficients,
-    transfer: au.sps.transfer_characteristics,
-    full_range: au.sps.full_range,
-  })
+  Ok({ frame, x, y, width: w, height: h, })
 }
 
 ///|
@@ -392,7 +377,6 @@ fn decode_grid(
     Ok(frame) => frame
     Err(_) => return Err(Decode("grid tiles could not be stitched"))
   }
-  let first = tiles[0]
   Ok({
     frame: {
       frame: stitched,
@@ -400,9 +384,6 @@ fn decode_grid(
       y: 0L,
       width: stitched.width,
       height: stitched.height,
-      matrix: first.matrix,
-      transfer: first.transfer,
-      full_range: first.full_range,
     },
     tiles,
   })
@@ -445,7 +426,6 @@ fn decode_iovl(
     Ok(frame) => frame
     Err(_) => return Err(Decode("overlay layers could not be composed"))
   }
-  let first = tiles[0]
   Ok({
     frame: {
       frame: stitched,
@@ -453,9 +433,6 @@ fn decode_iovl(
       y: 0L,
       width: stitched.width,
       height: stitched.height,
-      matrix: first.matrix,
-      transfer: first.transfer,
-      full_range: first.full_range,
     },
     tiles,
   })

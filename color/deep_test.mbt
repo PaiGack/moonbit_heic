@@ -18,7 +18,10 @@ fn grey_plane(v : Int32, n : Int32) -> Bytes {
 
 ///|
 test "10-bit limited-range grey, black and white become 16-bit RGBA" {
-  let desc = @color.ColorDescription::default()
+  // 10-bit is the H.273 limited-range constants scaled by 4; the description
+  // is spelled out rather than defaulted so the assertion keeps testing the
+  // limited-range arithmetic instead of whatever the no-nclx default is.
+  let desc = @color.ColorDescription::new(1, 1, false)
   let y = grey_plane(512, 4)
   let c = grey_plane(512, 2)
   let grey = @color.yuv420p_to_rgba16(desc, y, c, c, 2, 2, 10, 10)
@@ -59,7 +62,7 @@ test "10-bit limited-range grey, black and white become 16-bit RGBA" {
 ///|
 /// bit_depth_luma and bit_depth_chroma are independent in 7.4.3.2.
 test "a 10-bit luma plane accepts 8-bit chroma" {
-  let desc = @color.ColorDescription::default()
+  let desc = @color.ColorDescription::new(1, 1, false)
   let y = grey_plane(512, 4)
   let c = b"\x80\x80"
   let grey = @color.yuv420p_to_rgba16(desc, y, c, c, 2, 2, 10, 8)
@@ -69,7 +72,7 @@ test "a 10-bit luma plane accepts 8-bit chroma" {
 
 ///|
 test "16-bit alpha is composited, then rounded to 8-bit JPEG samples" {
-  let desc = @color.ColorDescription::default()
+  let desc = @color.ColorDescription::new(1, 1, false)
   let y = grey_plane(512, 1)
   let c = grey_plane(512, 1)
   let grey = @color.yuv420p_to_rgba16(desc, y, c, c, 1, 1, 10, 10)

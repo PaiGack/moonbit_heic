@@ -386,8 +386,8 @@ pub fn render16(input : RenderInput16) -> @color.Rgba16 raise Error {
 
 ///|
 /// Build a `ColorDescription` from the `colr` box fields. Without `nclx` the
-/// bitstream's VUI is authoritative; the caller passes those when it has
-/// them, and this function defaults to BT.709 limited range otherwise.
+/// item declares no colour at all, so the decoder's default description
+/// applies; the bitstream VUI is not a substitute for a declaration.
 pub fn color_from_colr(
   matrix : Int32,
   transfer : Int32,
