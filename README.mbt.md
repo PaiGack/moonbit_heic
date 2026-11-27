@@ -61,36 +61,17 @@ CI 只跑 `scripts/e2e/run.mjs --smoke`（16×16 单后端），性能数值随�
 
 ## 工程结构
 
-每个里程碑一个包，依赖方向单向：
+代码按解码流水线分层，依赖从底层向上层单向流动：
 
-```
-heif/              HEIF / ISOBMFF 容器（M1），已实现
-hevc/              NAL + 参数集 + 片层头 + AccessUnit，已实现
-hevc/bitreader/    M0 占位读取器；真实解析走 hevc/getbits.mbt
-hevc/headers/      M0 占位包；真实裁剪在 hevc/sps.mbt
-hevc/cabac/        CABAC 算术解码器（M3 已实现，逐 bin 对拍）
-hevc/dsp/          扫描表与逆变换基矩阵（M3 已实现）
-hevc/recon/        反量化 / 2D 逆变换 / 帧内预测（M3 已实现，逐值对拍）
-hevc/residual/     残差系数语法 7.3.8.11（M3 已实现，真实码流对拍）
-hevc/loopfilter/   去块 8.7.2 + SAO 8.7.3（M3 已实现，均已接进 decode 路径）
-hevc/syntax/       CTU 级 CABAC 语法元素 7.3.8.2~10（M3 已实现，真实码流往返对拍）
-hevc/geometry/     CTU 空间状态 6.5.2/6.4.1/8.6.1/8.4.4.2.2（M3 已实现，逐值对拍）
-hevc/reconstruct/  单块重建链路：残差码流→像素（M3 已实现，含 scaling/TS/bypass）
-hevc/ctu/          CTU quadtree/TU/PU 语法主循环（M3 已实现，含 SAO/PCM/bypass 语法）
-hevc/decode/       Yuv420p8 / decode_i_frame：整帧解码入口（M3 已接通全工具子集）
-color/             YUV→RGB、色域、transfer、alpha（M4 已实现）
-image/             irot/imir/clap 与 render 编排（M4 已实现）
-io/png/            PNG 8/16bit 编码、zlib、iCCP（M4 已实现）
-io/jpeg/           baseline JPEG、质量可调、APP2 ICC（M4 已实现）
-cmd/convert/       M5 纯逻辑：CLI 参数、错误分类、完整转码管线
-cmd/cli/           M5 进程胶水：文件/目录读写、批量并发、退出码
-cmd/bench/         四后端解码耗时驱动（内嵌固件，无 fs/stdio 依赖）
-cmd/heicinfo/      CLI：容器侦察（M1）
-cmd/heic2png/      CLI：M1→M3→M4 端到端出 PNG/JPEG（M5 已接通）
-scripts/parity/      对拍脚本 + 固件
-scripts/e2e/         M5 端到端验收：PSNR 报告、耗时曲线、CI 冒烟
-scripts/build_m4_heic.mjs / m4_cli_selftest.mjs   M4 端到端自检
-```
+- `heif/`：HEIF / ISOBMFF 容器解析。遍历 box 树，定位主图、alpha 辅助图与缩略图，读取 `hvcC`、`ispe`、`colr`、`irot`、`clap` 等属性；`mdat` 只记录数据偏移。
+- `hevc/`：HEVC 码流处理。从 NAL 单元、参数集和片头解析，到 CABAC 熵解码、变换/量化、帧内预测、去块与 SAO，最终输出解码后的 YUV 帧。
+  - `hevc/bitreader/`、`hevc/headers/`：早期的占位包；实际解析入口在 `hevc/getbits.mbt` 和 `hevc/sps.mbt`。
+  - `hevc/cabac/`、`hevc/dsp/`、`hevc/recon/`、`hevc/residual/`、`hevc/loopfilter/`、`hevc/syntax/`、`hevc/geometry/`、`hevc/reconstruct/`、`hevc/ctu/`：CABAC、变换、预测、残差、滤波及 CTU 级语法等解码阶段，各自可独立测试。
+  - `hevc/decode/`：整帧 I 帧解码入口 `decode_i_frame`。
+- `color/`、`image/`：YUV→RGB 转换、色域与 transfer 处理、alpha 合成，以及 `irot`/`imir`/`clap` 等图像变换的渲染编排。
+- `io/png/`、`io/jpeg/`：纯 MoonBit 编写的 PNG / JPEG 编码器。
+- `cmd/`：命令行工具。`heic2png` 是完整转换命令，`heicinfo` 用于查看容器信息，`convert` / `cli` 拆分转换逻辑与文件 IO、批量并发，`bench` 用于各后端性能测量。
+- `scripts/`：与参考实现比对的测试脚本、固件和端到端验收脚本。
 
 ## 容器层读到了什么
 
