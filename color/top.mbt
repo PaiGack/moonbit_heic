@@ -61,9 +61,15 @@ pub(all) struct ColorDescription {
 }
 
 ///|
-/// The default an item with no `nclx` gets: BT.709, limited range.
+/// The default an item with no `nclx` gets.
+///
+/// This is the sRGB-ish default the reference decoder installs when nothing
+/// declares colour: BT.601 matrix, sRGB transfer, full range. It is a
+/// decoder policy, not a guess from the bitstream: a `colr`-less HEIC does
+/// not say what its samples mean, so the samples are read the way libheif
+/// reads them.
 pub fn ColorDescription::default() -> ColorDescription {
-  { matrix: 1, transfer: 1, full_range: false, }
+  { matrix: 6, transfer: 13, full_range: true, }
 }
 
 ///|
@@ -171,13 +177,41 @@ fn clamp8(v : Int64) -> Int32 {
 }
 
 ///|
+/// Integer-exact BT.601 full-range YUV→RGB, in the 8.8 fixed-point form the
+/// reference decoder's fast path uses for 8-bit full-range stills.
+///
+/// `Cb`/`Cr` are centred at 128 and the luma term passes straight through, so
+/// there is no range rescaling: this is the `matrix_coefficients = 6`,
+/// `full_range = 1` case of H.273 and nothing else. Coefficients are
+/// `round(256 * 2(1-Kb)) = 454`, `round(256 * 2(1-Kr)) = 359`,
+/// `round(256 * 2Kb(1-Kb)/Kg) = 88`, `round(256 * 2Kr(1-Kr)/Kg) = 183`.
+///
+/// The result differs from the general fixed-point path below by at most one
+/// code value; it is spelled out separately because that is the rounding the
+/// reference output is compared against.
+fn yuv601_full_range_8bit(
+  y : Int32,
+  u : Int32,
+  v : Int32,
+) -> (Int32, Int32, Int32) {
+  let yy = y.to_int64()
+  let cb = u.to_int64() - 128L
+  let cr = v.to_int64() - 128L
+  let r = yy + ((359L * cr + 128L) >> 8)
+  let g = yy + ((-88L * cb - 183L * cr + 128L) >> 8)
+  let b = yy + ((454L * cb + 128L) >> 8)
+  (clamp8(r), clamp8(g), clamp8(b))
+}
+
+///|
 /// Integer-exact YUV→RGB for one triple, with 4:2:0 nearest-neighbour
 /// upsampling done by the caller (it hands us the U/V for this pixel).
 ///
 /// Limited range follows H.273: Y in 16..235, C in 16..240 with 128 neutral;
 /// full range uses 0..255 for all three. The matrix coefficients are derived
 /// from `kr`/`kb` so BT.709 (kr=0.2126) and BT.2020 (kr=0.2627) share one
-/// code path.
+/// code path. The 8-bit BT.601 full-range case takes the dedicated integer
+/// path above instead, so its rounding matches the reference decoder.
 pub fn yuv_to_rgb(
   desc : ColorDescription,
   matrix : ColorMatrix,
@@ -185,6 +219,9 @@ pub fn yuv_to_rgb(
   u : Int32,
   v : Int32,
 ) -> (Int32, Int32, Int32) {
+  if desc.full_range && matrix.kr == 19595 && matrix.kb == 7471 {
+    return yuv601_full_range_8bit(y, u, v)
+  }
   let (yy, uu, vv) = if desc.full_range {
     (y.to_int64(), u.to_int64() - 128L, v.to_int64() - 128L)
   } else {
