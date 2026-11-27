@@ -9,3 +9,4 @@ scripts/e2e/report.json
 .tmp*
 # IDE trash from deleted scratch files
 .Trash-0/
+tmp*

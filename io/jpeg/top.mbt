@@ -125,7 +125,7 @@ fn HuffTable::build(bits : Array[Int32], values : Array[Int32]) -> HuffTable {
   let lengths = Array::make(256, 0)
   let mut code = 0
   let mut k = 0
-  for len in 1..<16 {
+  for len in 1..<17 {
     for _ in 0..<bits[len - 1] {
       codes[values[k]] = code
       lengths[values[k]] = len
@@ -180,6 +180,17 @@ fn category(value : Int32) -> Int32 {
     v = v >> 1
   }
   n
+}
+
+///|
+/// Round a level-shifted coefficient to the nearest integer, half away from
+/// zero. `Double::to_int` truncates, so negative values need the offset flipped.
+fn round_coeff(value : Double) -> Int32 {
+  if value >= 0.0 {
+    (value + 0.5).to_int()
+  } else {
+    (value - 0.5).to_int()
+  }
 }
 
 ///|
@@ -286,7 +297,7 @@ fn entropy_encode(
         let q = quants[comp]
         let zz = Array::make(64, 0)
         for k in 0..<64 {
-          zz[k] = (coeffs[zigzag[k]] / q[k].to_double() + 0.5).to_int()
+          zz[k] = round_coeff(coeffs[zigzag[k]] / q[k].to_double())
         }
         let dc = zz[0]
         let diff = dc - prev[comp]
