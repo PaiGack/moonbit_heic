@@ -6,6 +6,7 @@ package "PaiGack/heic/cmd/heicinfo"
 // Errors
 
 // Types and methods
+type InfoArgs
 
 // Type aliases
 

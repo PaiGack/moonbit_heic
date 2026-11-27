@@ -78,22 +78,34 @@ let max_frame_bytes : Int64 = 536870912L
 /// from FrameBuffer (Int64) and are narrowed to allocation indices here.
 /// A tiny malicious SPS must not be able to request hundreds of megabytes.
 pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
-  let w = sps.pic_width_in_luma_samples.to_int64()
-  let h = sps.pic_height_in_luma_samples.to_int64()
-  if w <= 0L ||
-    h <= 0L ||
-    sps.bit_depth_luma < 8 ||
-    sps.bit_depth_luma > 16 ||
-    sps.bit_depth_chroma < 8 ||
-    sps.bit_depth_chroma > 16 {
+  alloc_picture(
+    sps.pic_width_in_luma_samples.to_int64(),
+    sps.pic_height_in_luma_samples.to_int64(),
+    sps.bit_depth_luma,
+    sps.bit_depth_chroma,
+  )
+}
+
+///|
+/// Allocate a 4:2:0 picture with the same Int64 size guards as `alloc_frame`.
+/// Grid stitching uses it for the composed canvas so a header that claims a
+/// 1<<20 by 1<<20 grid is refused before any index is narrowed.
+pub fn alloc_picture(
+  width : Int64,
+  height : Int64,
+  bit_depth_luma : Int32,
+  bit_depth_chroma : Int32,
+) -> Result[Yuv420p, DecodeError] {
+  if width <= 0L ||
+    height <= 0L ||
+    bit_depth_luma < 8 ||
+    bit_depth_luma > 16 ||
+    bit_depth_chroma < 8 ||
+    bit_depth_chroma > 16 {
     return Err(InvalidStream)
   }
-  let fb = FrameBuffer::new(w, h, sps.sub_width_c, sps.sub_height_c)
-  let bps = if sps.bit_depth_luma > 8 || sps.bit_depth_chroma > 8 {
-    2L
-  } else {
-    1L
-  }
+  let fb = FrameBuffer::new(width, height, 2, 2)
+  let bps = if bit_depth_luma > 8 || bit_depth_chroma > 8 { 2L } else { 1L }
   if fb.total_size() > max_frame_samples ||
     fb.total_size() * bps > max_frame_bytes ||
     fb.luma_size * bps > max_frame_index ||
@@ -106,10 +118,10 @@ pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
     y: FixedArray::make(luma, b'\x00'),
     u: FixedArray::make(chroma, b'\x00'),
     v: FixedArray::make(chroma, b'\x00'),
-    width: w,
-    height: h,
-    bit_depth_luma: sps.bit_depth_luma,
-    bit_depth_chroma: sps.bit_depth_chroma,
+    width,
+    height,
+    bit_depth_luma,
+    bit_depth_chroma,
   })
 }
 

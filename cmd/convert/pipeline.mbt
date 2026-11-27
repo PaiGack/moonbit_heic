@@ -9,7 +9,7 @@ pub(all) enum ConvertError {
   /// the command line was unusable. Exit 1.
   Input(String)
   /// The container or bitstream is a profile this port never decodes:
-  /// 4:2:2 / 4:4:4, P/B frames, grid, multi-slice, WPP/tiles. Exit 2.
+  /// 4:2:2 / 4:4:4, P/B frames, multi-slice, WPP/tiles. Exit 2.
   Unsupported(String)
   /// A 4:2:0, 8..16-bit I frame that malformed or could not be decoded, or
   /// the colour / encoder stage failed. Exit 3.
@@ -48,84 +48,31 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
     Ok(it) => it
     Err(_) => return Err(Unsupported("no readable primary image"))
   }
-  if item.item_type == "grid" {
-    return Err(Unsupported("grid images are not supported by this port"))
+  let decoded_result = if item.item_type == "grid" {
+    decode_grid(file, item)
+  } else {
+    decode_single_item(file, item.id)
   }
-  let cfg = match item.hvc_c {
-    None =>
-      return Err(Unsupported("primary item has no HEVC decoder configuration"))
-    Some(c) => c
+  let decoded = match decoded_result {
+    Ok(d) => d
+    Err(err) => return Err(err)
   }
-  // The container's decoder configuration record declares the profile up
-  // front. Main / Main 10 / Main Still / RExt all name the same 4:2:0 toolset
-  // this port implements; the depths are checked next, and the SPS remains
-  // the authority for what the picture actually is.
-  if cfg.profile_idc != 1 &&
-    cfg.profile_idc != 2 &&
-    cfg.profile_idc != 3 &&
-    cfg.profile_idc != 4 {
-    return Err(
-      Unsupported(
-        "HEVC profile_idc \{cfg.profile_idc} (Main / Main 10 / RExt only)",
-      ),
-    )
-  }
-  if cfg.chroma_format != 1 {
-    return Err(Unsupported("chroma format \{cfg.chroma_format} (4:2:0 only)"))
-  }
-  if cfg.bit_depth_luma < 8 ||
-    cfg.bit_depth_luma > 16 ||
-    cfg.bit_depth_chroma < 8 ||
-    cfg.bit_depth_chroma > 16 {
-    return Err(Unsupported("\{cfg.bit_depth_luma}-bit luma (8..16 bit only)"))
-  }
-  let au = @hevc.parse_access_unit(
-    item.payload,
-    cfg.param_sets,
-    cfg.length_size,
-    false,
-  ) catch {
-    @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
-      return Err(
-        Unsupported(
-          "unsupported profile (idc=\{profile_idc}, chroma=\{chroma_format_idc}, depth=\{bit_depth_luma})",
-        ),
-      )
-    _ => return Err(Decode("cannot parse the HEVC access unit"))
-  }
-  // The SPS is the authority on what the picture actually is; a stale or
-  // optimistic hvcC must not let a 4:2:2 or deeper-than-16-bit stream through.
-  if au.sps.bit_depth_luma < 8 ||
-    au.sps.bit_depth_luma > 16 ||
-    au.sps.bit_depth_chroma < 8 ||
-    au.sps.bit_depth_chroma > 16 {
-    return Err(
-      Unsupported("\{au.sps.bit_depth_luma}-bit luma (8..16 bit only)"),
-    )
-  }
-  if au.sps.chroma_format_idc != 1 || au.sps.separate_colour_plane {
-    return Err(
-      Unsupported("chroma format \{au.sps.chroma_format_idc} (4:2:0 only)"),
-    )
-  }
-  let frame = match @decode.decode_i_frame(au.sps, au.pps, au) {
-    Ok(f) => f
-    Err(err) => return Err(decode_failure(err))
-  }
+  let picture = decoded.frame
+  let frame = picture.frame
   let desc = if item.color.has_nclx {
     @color.ColorDescription::new(
       item.color.matrix,
       item.color.transfer,
       item.color.full_range,
     )
-  } else if au.sps.matrix_coefficients == 1 ||
-    au.sps.matrix_coefficients == 5 ||
-    au.sps.matrix_coefficients == 6 ||
-    au.sps.matrix_coefficients == 9 {
+  } else if picture.matrix == 1 ||
+    picture.matrix == 5 ||
+    picture.matrix == 6 ||
+    picture.matrix == 9 {
     @color.ColorDescription::new(
-      au.sps.matrix_coefficients,
-      au.sps.transfer_characteristics,
-      au.sps.full_range,
+      picture.matrix,
+      picture.transfer,
+      picture.full_range,
     )
   } else {
     @color.ColorDescription::default()
@@ -135,7 +82,14 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
     Some(c) =>
       Some(@image.Crop::new(c.width, c.height, c.horiz_off, c.vert_off))
   }
-  let alpha = decode_alpha(file, item)
+  let alpha = if item.item_type == "grid" {
+    match decode_alpha(file, item) {
+      Some(a) => Some(a)
+      None => decode_grid_alpha(file, item, decoded.tiles)
+    }
+  } else {
+    decode_alpha(file, item)
+  }
   let orientation = @image.Orientation::new(
     item.transform.angle,
     item.transform.mirror,
@@ -239,6 +193,260 @@ fn decode_failure(err : @decode.DecodeError) -> ConvertError {
     NotImplemented =>
       Unsupported("multi-slice / tiles / WPP are not implemented")
     InvalidStream => Decode("M3 decoder refused the frame")
+  }
+}
+
+///|
+/// One coded item and the patch of its plane a picture uses. For a single
+/// picture the patch is the conformance-windowed SPS rectangle; for a grid it
+/// is one cell of the composed canvas.
+priv struct DecodedFrame {
+  frame : @decode.Yuv420p
+  x : Int64
+  y : Int64
+  width : Int64
+  height : Int64
+  matrix : Int32
+  transfer : Int32
+  full_range : Bool
+}
+
+///|
+/// A composed grid and the individual tiles, kept for per-tile alpha lookup.
+priv struct DecodedGrid {
+  frame : DecodedFrame
+  tiles : Array[DecodedFrame]
+}
+
+///|
+fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
+  // The container's decoder configuration record declares the profile up
+  // front. Main / Main 10 / Main Still / RExt all name the same 4:2:0 toolset
+  // this port implements; the depths are checked next, and the SPS remains
+  // the authority for what the picture actually is.
+  if cfg.profile_idc != 1 &&
+    cfg.profile_idc != 2 &&
+    cfg.profile_idc != 3 &&
+    cfg.profile_idc != 4 {
+    return Err(
+      Unsupported(
+        "HEVC profile_idc \{cfg.profile_idc} (Main / Main 10 / RExt only)",
+      ),
+    )
+  }
+  if cfg.chroma_format != 1 {
+    return Err(Unsupported("chroma format \{cfg.chroma_format} (4:2:0 only)"))
+  }
+  if cfg.bit_depth_luma < 8 ||
+    cfg.bit_depth_luma > 16 ||
+    cfg.bit_depth_chroma < 8 ||
+    cfg.bit_depth_chroma > 16 {
+    return Err(Unsupported("\{cfg.bit_depth_luma}-bit luma (8..16 bit only)"))
+  }
+  Ok(())
+}
+
+///|
+/// Decode one `hvc1` item, carrying its conformance/clap rectangle into the
+/// caller so a grid can place exactly the samples the item declares.
+fn decode_grid_tile(
+  file : @heif.HeifFile,
+  item_id : Int64,
+) -> Result[DecodedFrame, ConvertError] {
+  let it = match file.describe_item(item_id) {
+    Ok(it) => it
+    Err(@heif.Unsupported) =>
+      return Err(Unsupported("grid tile \{item_id} is unsupported"))
+    Err(_) => return Err(Decode("cannot describe grid tile \{item_id}"))
+  }
+  if it.item_type == "grid" {
+    return Err(Unsupported("nested grid items are not supported"))
+  }
+  let cfg = match it.hvc_c {
+    None => return Err(Unsupported("item \{item_id} has no HEVC configuration"))
+    Some(c) => c
+  }
+  match validate_config(cfg) {
+    Ok(_) => ()
+    Err(err) => return Err(err)
+  }
+  let au = @hevc.parse_access_unit(
+    it.payload,
+    cfg.param_sets,
+    cfg.length_size,
+    false,
+  ) catch {
+    @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
+      return Err(
+        Unsupported(
+          "unsupported profile (idc=\{profile_idc}, chroma=\{chroma_format_idc}, depth=\{bit_depth_luma})",
+        ),
+      )
+    _ => return Err(Decode("cannot parse the HEVC access unit"))
+  }
+  // The SPS is the authority on what the picture actually is; a stale or
+  // optimistic hvcC must not let a 4:2:2 or deeper-than-16-bit stream through.
+  if au.sps.bit_depth_luma < 8 ||
+    au.sps.bit_depth_luma > 16 ||
+    au.sps.bit_depth_chroma < 8 ||
+    au.sps.bit_depth_chroma > 16 {
+    return Err(
+      Unsupported("\{au.sps.bit_depth_luma}-bit luma (8..16 bit only)"),
+    )
+  }
+  if au.sps.chroma_format_idc != 1 || au.sps.separate_colour_plane {
+    return Err(
+      Unsupported("chroma format \{au.sps.chroma_format_idc} (4:2:0 only)"),
+    )
+  }
+  let frame = match @decode.decode_i_frame(au.sps, au.pps, au) {
+    Ok(f) => f
+    Err(err) => return Err(decode_failure(err))
+  }
+  let sw = au.sps.sub_width_c.to_int64()
+  let sh = au.sps.sub_height_c.to_int64()
+  let mut x = au.sps.conf_win_left.to_int64() * sw
+  let mut y = au.sps.conf_win_top.to_int64() * sh
+  match it.aperture {
+    None => ()
+    Some(c) => {
+      x += c.horiz_off
+      y += c.vert_off
+    }
+  }
+  let w = it.width.min(au.sps.cropped_width().to_int64())
+  let h = it.height.min(au.sps.cropped_height().to_int64())
+  if w <= 0L ||
+    h <= 0L ||
+    x < 0L ||
+    y < 0L ||
+    x + w > frame.width ||
+    y + h > frame.height {
+    return Err(Decode("tile rectangle leaves the decoded picture"))
+  }
+  Ok({
+    frame,
+    x,
+    y,
+    width: w,
+    height: h,
+    matrix: au.sps.matrix_coefficients,
+    transfer: au.sps.transfer_characteristics,
+    full_range: au.sps.full_range,
+  })
+}
+
+///|
+fn decode_single_item(
+  file : @heif.HeifFile,
+  item_id : Int64,
+) -> Result[DecodedGrid, ConvertError] {
+  match decode_grid_tile(file, item_id) {
+    Ok(tile) => Ok({ frame: tile, tiles: [], })
+    Err(err) => Err(err)
+  }
+}
+
+///|
+/// Decode every `dimg` tile in raster order and blit it onto the grid canvas.
+fn decode_grid(
+  file : @heif.HeifFile,
+  item : @heif.ImageItem,
+) -> Result[DecodedGrid, ConvertError] {
+  let g = match item.grid {
+    None => return Err(Unsupported("grid item has no grid payload"))
+    Some(g) => g
+  }
+  if item.tiles.length() == 0 {
+    return Err(Decode("grid has no tiles"))
+  }
+  let tiles : Array[DecodedFrame] = []
+  for id in item.tiles {
+    match decode_grid_tile(file, id) {
+      Ok(t) => tiles.push(t)
+      Err(err) => return Err(err)
+    }
+  }
+  let patches : Array[@decode.GridTile] = []
+  for t in tiles {
+    patches.push({
+      frame: t.frame,
+      x: t.x,
+      y: t.y,
+      width: t.width,
+      height: t.height,
+    })
+  }
+  let stitched = match
+    @decode.stitch_grid(patches, g.rows, g.cols, g.width, g.height) {
+    Ok(frame) => frame
+    Err(_) => return Err(Decode("grid tiles could not be stitched"))
+  }
+  let first = tiles[0]
+  Ok({
+    frame: {
+      frame: stitched,
+      x: 0L,
+      y: 0L,
+      width: stitched.width,
+      height: stitched.height,
+      matrix: first.matrix,
+      transfer: first.transfer,
+      full_range: first.full_range,
+    },
+    tiles,
+  })
+}
+
+///|
+/// A grid's alpha is either one full-size `auxl` item (handled by
+/// `decode_alpha`) or one alpha item per colour tile. The latter is the MIAF
+/// layout; any missing or mismatched alpha tile means "no alpha", never a
+/// partially composited picture.
+fn decode_grid_alpha(
+  file : @heif.HeifFile,
+  item : @heif.ImageItem,
+  color_tiles : Array[DecodedFrame],
+) -> AlphaData? {
+  let g = match item.grid {
+    None => return None
+    Some(g) => g
+  }
+  if color_tiles.length() != item.tiles.length() {
+    return None
+  }
+  let patches : Array[@decode.GridTile] = []
+  for i in 0..<item.tiles.length() {
+    let id = match file.alpha_of(item.tiles[i]) {
+      None => return None
+      Some(a) => a.id
+    }
+    let tile = match decode_grid_tile(file, id) {
+      Ok(t) => t
+      Err(_) => return None
+    }
+    let color = color_tiles[i]
+    if tile.width != color.width ||
+      tile.height != color.height ||
+      tile.x != color.x ||
+      tile.y != color.y {
+      return None
+    }
+    patches.push({
+      frame: tile.frame,
+      x: tile.x,
+      y: tile.y,
+      width: tile.width,
+      height: tile.height,
+    })
+  }
+  match @decode.stitch_grid(patches, g.rows, g.cols, g.width, g.height) {
+    Ok(frame) =>
+      Some({
+        data: Bytes::from_array(frame.y),
+        bit_depth: frame.bit_depth_luma,
+      })
+    Err(_) => None
   }
 }
 

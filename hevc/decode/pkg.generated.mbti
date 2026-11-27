@@ -11,6 +11,8 @@ import {
 // Values
 pub fn alloc_frame(@hevc.SPS) -> Result[Yuv420p, DecodeError]
 
+pub fn alloc_picture(Int64, Int64, Int32, Int32) -> Result[Yuv420p, DecodeError]
+
 pub fn ctu_frame_input(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader, Bytes) -> Result[CtuFrameInput, UnsupportedCtuTool]
 
 pub fn decode_i_frame(@hevc.SPS, @hevc.PPS, @hevc.AccessUnit) -> Result[Yuv420p, DecodeError]
@@ -53,9 +55,16 @@ pub fn loop_filter_params(@hevc.SliceHeader, bit_depth? : Int32) -> LoopFilterPa
 
 pub fn recon_params(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader) -> ReconParams
 
+pub fn stitch_grid(Array[GridTile], Int32, Int32, Int64, Int64) -> Result[Yuv420p, GridError]
+
 pub fn syntax_params(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader) -> SyntaxParams
 
 // Errors
+pub suberror GridError {
+  InvalidGrid
+  MismatchedFormat
+  InvalidGeometry
+}
 
 // Types and methods
 pub(all) struct CtuFrameInput {
@@ -114,6 +123,14 @@ pub fn FrameBuffer::total_size(Self) -> Int64
 pub(all) struct GeometryParams {
   geom : @geometry.Geometry
   first_qp_pred : Int32
+}
+
+pub(all) struct GridTile {
+  frame : Yuv420p
+  x : Int64
+  y : Int64
+  width : Int64
+  height : Int64
 }
 
 pub(all) struct LoopFilterParams {

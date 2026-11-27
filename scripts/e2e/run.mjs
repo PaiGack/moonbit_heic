@@ -144,7 +144,7 @@ try {
     { label: "unreadable -> 1", args: [missing, join(dir, "no.png")], want: 1 },
     { label: "10-bit claim, 8-bit SPS -> 0", args: [fake10, join(dir, "ten.png")], want: 0 },
     { label: "unknown profile -> 2", args: [fakeProfile, join(dir, "badprofile.png")], want: 2 },
-    { label: "grid -> 2", args: [join(root, "heif/testdata/grid.heic"), join(dir, "grid.png")], want: 2 },
+    { label: "grid -> 0", args: [join(root, "heif/testdata/grid.heic"), join(dir, "grid.png")], want: 0 },
     { label: "4:2:2 -> 2", args: [join(root, "heif/testdata/chroma422.heic"), join(dir, "c422.png")], want: 2 },
     { label: "truncated -> 3", args: [truncated, join(dir, "trunc.png")], want: 3 },
     { label: "bad flag -> 1", args: ["--bogus"], want: 1 },

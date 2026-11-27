@@ -197,7 +197,8 @@ cmd/heicinfo -- ...`。退出码按 Issue 约定：**0 成功 / 1 输入不可�
 2 不支持的 profile / 3 解码失败**。错误一律打印到 stderr，不吞异常；
 `@env.exit` 是干净退出，不会甩一栈 wasm 调用栈。命令行写错、文件读不了、
 输出写不了都归 1；容器或码流声明了 10bit / 4:2:2 / 4:4:4 / Main 10 /
-grid / P·B 帧 / 多 slice / tiles / WPP 归 2；Main 8bit 4:2:0 I 帧解坏了归 3。
+P·B 帧 / 多 slice / tiles / WPP，以及嵌套或畸形 grid 归 2；
+4:2:0 8..16bit I 帧解坏了归 3。
 
 `heic2png` 的目录批量用 `moonbitlang/core/async` 的 task group +
 semaphore 限并发（`-j N`，默认 4）：每个 `.heic`/`.heif` 独立出图，
@@ -230,12 +231,14 @@ checksum + 64 探针逐样本验收过，不在 CI 重跑。
 
 ## 支持什么、不支持什么（与代码实际行为对齐）
 
-**支持**：单帧静态图、**I 帧**、**8bit**、**4:2:0**、HEVC Main /
-Main Still Picture（`profile_idc` 1 / 3）、HEIF 容器、单 slice 单 tile
-无 WPP、`nclx` 的 BT.601 / BT.709 / BT.2020 矩阵（含 limited / full
-range、PQ / HLG 最简 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、
-`colr`/`prof` 的 ICC 原样带进 `iCCP` / APP2、RGBA8 / RGBA16 PNG、
-质量可调的 baseline JPEG（4:4:4，无子采样）。
+**支持**：单帧静态图、**I 帧**、**8..16bit**、**4:2:0**、HEVC Main /
+Main 10 / Main Still Picture / RExt（`profile_idc` 1..4）、HEIF 容器、
+单 slice 单 tile 无 WPP、`grid` + `dimg` 逐 tile 拼接（含逐 tile alpha）、
+`cdsc` 关联的 Exif/XMP 原样读取与 `heicinfo` 展示、`nclx` 的
+BT.601 / BT.709 / BT.2020 矩阵（含 limited / full range、PQ / HLG 最简
+SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
+原样带进 `iCCP` / APP2、RGBA8 / RGBA16 PNG、质量可调的 baseline JPEG
+（4:4:4，无子采样）。
 
 **几处容易被文档说过头的细节**（以代码为准）：
 
@@ -258,14 +261,14 @@ range、PQ / HLG 最简 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha�
 | 不支持 | 拒绝位置 / 退出码 |
 |---|---|
 | P / B 帧、运动补偿、DPB | `decode_i_frame` → `NotISlice` / 2 |
-| 10 / 12bit、Main 10、RExt | `hvcC` + SPS 双层护栏 → 2 |
+| 超出 8..16bit 的位深、profile_idc 不在 1..4 | `hvcC` + SPS 双层护栏 → 2 |
 | 4:2:2 / 4:4:4、4:0:0 | `hvcC` + SPS 双层护栏 → 2 |
 | 编码器、HEIC 视频序列 | 无此入口 |
-| 多帧 grid / 多图平铺 | `item_type == "grid"` → 2 |
+| 嵌套 grid、tile 数/尺寸不一致的畸形 grid | `decode_grid` → 2 / 3 |
 | 多 slice 拼接、dependent slice、entry points | `decode_i_frame` → `NotImplemented` / 2 |
 | tiles、WPP（波前并行） | `decode_i_frame` → `NotImplemented` / 2 |
 | `scc` / 3D / multilayer 扩展、`cross_component_prediction` | `parse_sps` / `parse_pps` → 2 |
-| EXIF 方向（只认 `irot`/`imir`，不读 Exif item） | 不处理 |
+| EXIF 方向解析（只读原始 TIFF，不解释 Orientation 字段） | 只认 `irot`/`imir` |
 | 花式色度上采样（只有最邻近） | 固定行为 |
 | 花式 HDR 色调映射（PQ/HLG 只做 1000-nit 最简映射） | 固定行为 |
 | PNG 隔行 / 调色板 / JPEG 色度子采样 / 渐进 JPEG | 不产出 |

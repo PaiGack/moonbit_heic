@@ -20,7 +20,7 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 | HEVC 工具 | PCM / lossless / scaling list / 大部分 range extensions | deblock / SAO / PCM / scaling list / transform skip / transquant bypass |
 | 编码 | 8–12 bit intra 编码、HEIC 编码 | 无编码器 |
 | SIMD | amd64 AVX2/AVX-512、arm64 NEON、riscv64 RVV | 无，单线程；`-j` 只并行多个文件 |
-| HEIC 容器 | alpha / grid / clap / irot / imir / colr / Exif / XMP / 图像序列 / 缩略图 | alpha / clap / irot / imir / colr / 缩略图；grid、图像序列明确拒绝 |
+| HEIC 容器 | alpha / grid / clap / irot / imir / colr / Exif / XMP / 图像序列 / 缩略图 | alpha / grid（逐 tile 拼接）/ clap / irot / imir / colr / 缩略图；Exif/XMP 原样读取与展示，不解析内部字段；图像序列明确拒绝 |
 
 带 `auxC` alpha 的图 PNG 输出真 RGBA；JPEG 会把 RGBA 按 alpha 合成到白底，
 输出本身不含 alpha 通道。畸形码流与不支持的声明一律报错，不产出似是而非的像素。
@@ -90,6 +90,11 @@ CI 只跑 `scripts/e2e/run.mjs --smoke`（16×16 单后端），性能数值随�
 - **主图选择**：`pitm` 说了算。缩略图靠 `thmb` 关系单独取
   （`thumbnail_of`），alpha 靠 `auxl` + `auxC` 的 URN 认
   （`alpha_of`），派生图靠 `grid` 的 `dimg` 关系找平铺块。
+- **派生图**：`grid` 的 `dimg` tile 按 raster 顺序解码后拼到画布上，
+  最后一行/列按画布尺寸裁剪；alpha 优先取整图 `auxl`，否则逐 tile 取。
+- **元数据**：`cdsc` 指向主图的 `Exif` / `mime` item 原样读出，
+  Exif 去掉 4 字节 TIFF 头偏移，XMP 是完整 packet；`heicinfo --exif` /
+  `--xmp` 可打印原文，内部字段仍不解析。
 - **尺寸**：`ispe` 之外还有 `clap` 干净光圈，落在色度网格上才生效；
   `crop_rect` 的四个分母都先查过正负再除，畸形输入返回 `None` 而不是 trap。
 

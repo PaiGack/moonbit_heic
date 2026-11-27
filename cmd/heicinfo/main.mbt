@@ -16,11 +16,11 @@ async fn main {
       @env.exit(1)
     }
     Ok(None) => @stdio.stdout.write(@utf8.encode(usage()))
-    Ok(Some(paths)) => {
+    Ok(Some(opts)) => {
       let mut failed = false
-      for path in paths {
-        match report(path) {
-          Ok(line) => @stdio.stdout.write(@utf8.encode(line + "\n"))
+      for path in opts.paths {
+        match report(path, opts) {
+          Ok(text) => @stdio.stdout.write(@utf8.encode(text))
           Err(_) => failed = true
         }
       }
@@ -32,31 +32,46 @@ async fn main {
 }
 
 ///|
+struct InfoArgs {
+  paths : Array[String]
+  mut show_exif : Bool
+  mut show_xmp : Bool
+}
+
+///|
 fn usage() -> String {
-  "usage: heicinfo <input.heic>...\nPrints what a HEIF container holds, without decoding it.\n"
+  "usage: heicinfo [--exif] [--xmp] <input.heic>...\nPrints what a HEIF container holds, without decoding it.\n--exif prints the raw TIFF payload as hex; --xmp prints the packet as text.\n"
 }
 
 ///|
 /// `Ok(None)` means "nothing to do, print usage"; `Err` carries the complaint.
-fn parse_args(args : Array[String]) -> Result[Array[String]?, String] {
-  let paths : Array[String] = []
+fn parse_args(args : Array[String]) -> Result[InfoArgs?, String] {
+  let opts = InfoArgs::{ paths: [], show_exif: false, show_xmp: false, }
   for arg in args {
     if arg == "--help" || arg == "-h" {
       return Ok(None)
     }
+    if arg == "--exif" {
+      opts.show_exif = true
+      continue
+    }
+    if arg == "--xmp" {
+      opts.show_xmp = true
+      continue
+    }
     if arg.has_prefix("-") {
       return Err("unknown flag \{arg}")
     }
-    paths.push(arg)
+    opts.paths.push(arg)
   }
-  if paths.length() == 0 {
+  if opts.paths.length() == 0 {
     return Ok(None)
   }
-  Ok(Some(paths))
+  Ok(Some(opts))
 }
 
 ///|
-async fn report(path : String) -> Result[String, Unit] {
+async fn report(path : String, opts : InfoArgs) -> Result[String, Unit] {
   let data = @fs.read_binary(path) catch {
     _ => {
       @stdio.stderr.write(@utf8.encode("heicinfo: cannot read \{path}\n"))
@@ -89,14 +104,31 @@ async fn report(path : String) -> Result[String, Unit] {
       return Err(())
     }
   }
-  Ok("\{path}: \{summarize(img)}")
+  let meta = f.metadata_of(img.id)
+  let sb = StringBuilder()
+  sb.write_string("\{path}: \{summarize(img, meta)}\n")
+  if opts.show_exif {
+    for m in meta {
+      if m.kind is Exif {
+        sb.write_string("exif: \{hex(m.payload)}\n")
+      }
+    }
+  }
+  if opts.show_xmp {
+    for m in meta {
+      if m.kind is Xmp {
+        sb.write_string("xmp: \{@utf8.decode_lossy(m.payload)}\n")
+      }
+    }
+  }
+  Ok(sb.to_string())
 }
 
 ///|
 /// The one-line description of an item, in the order a person reads it:
 /// size, codec and bit depth, colour, orientation, payload weight. The
 /// extras (`grid`, `alpha`, aperture) are appended only when they apply.
-fn summarize(img : @heif.ImageItem) -> String {
+fn summarize(img : @heif.ImageItem, meta : Array[@heif.Metadata]) -> String {
   let sb = StringBuilder()
   sb.write_string("\{img.width}x\{img.height}")
 
@@ -153,9 +185,32 @@ fn summarize(img : @heif.ImageItem) -> String {
   if img.alpha is Some(_) {
     sb.write_string(" | alpha")
   }
+  let exif_size = metadata_size(meta, Exif)
+  let xmp_size = metadata_size(meta, Xmp)
+  if exif_size > 0 {
+    sb.write_string(" | exif \{weight(exif_size)}")
+  }
+  if xmp_size > 0 {
+    sb.write_string(" | xmp \{weight(xmp_size)}")
+  }
 
   sb.write_string(" | payload \{weight(img.payload.length())}")
   sb.to_string()
+}
+
+///|
+fn metadata_size(
+  meta : Array[@heif.Metadata],
+  kind : @heif.MetadataKind,
+) -> Int32 {
+  let mut n = 0
+  for m in meta {
+    match m.kind {
+      Exif => if kind is Exif { n += m.payload.length() }
+      Xmp => if kind is Xmp { n += m.payload.length() }
+    }
+  }
+  n
 }
 
 ///|
@@ -209,6 +264,18 @@ fn weight(n : Int32) -> String {
   } else {
     "\{(n * 10 / (1024 * 1024)) / 10}.\{(n * 10 / (1024 * 1024)) % 10}MB"
   }
+}
+
+///|
+fn hex(data : Bytes) -> String {
+  let digits = "0123456789abcdef"
+  let sb = StringBuilder()
+  for b in data {
+    let v = b.to_int()
+    sb.write_char(digits.to_array()[(v >> 4) & 0xF])
+    sb.write_char(digits.to_array()[v & 0xF])
+  }
+  sb.to_string()
 }
 
 ///|
