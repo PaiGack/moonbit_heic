@@ -25,7 +25,7 @@ try {
   run(["-f", "jpg", "-q", "90", heic, jpg]);
 
   const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
-  const checkPng = (path, bitDepth) => {
+  const checkPng = (path, bitDepth, width = 128, height = 128) => {
     const d = readFileSync(path);
     assert(d.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "PNG signature");
     let off = 8, ihdr = null, idat = false, iend = false;
@@ -38,7 +38,7 @@ try {
       off += 12 + len;
     }
     assert(ihdr && ihdr.length === 13, "IHDR present");
-    assert(ihdr.readUInt32BE(0) === 128 && ihdr.readUInt32BE(4) === 128, "IHDR geometry");
+    assert(ihdr.readUInt32BE(0) === width && ihdr.readUInt32BE(4) === height, "IHDR geometry");
     assert(ihdr[8] === bitDepth, `IHDR bit depth ${bitDepth}`);
     assert(ihdr[9] === 6, "IHDR RGBA colour type");
     assert(idat && iend, "IDAT + IEND present");
@@ -62,7 +62,22 @@ try {
   assert(sof0.readUInt16BE(1) === 128 && sof0.readUInt16BE(3) === 128, "JPEG geometry");
   assert(sof0[5] === 3, "JPEG three components");
   assert(sos, "JPEG SOS present");
-  console.log("m4 cli self-test: PNG8 / PNG16 / JPEG all well-formed at 128x128");
+
+  // A real Main 10 HEIC: the source depth chooses a 16-bit PNG without any
+  // flag; --8bit opts back into the baseline path for PNG and JPEG.
+  const deep = "heif/testdata/deep10.heic";
+  const deep16 = join(dir, "deep16.png");
+  const deep8 = join(dir, "deep8.png");
+  const deepJpg = join(dir, "deep.jpg");
+  run([deep, deep16]);
+  run(["--8bit", deep, deep8]);
+  run(["-f", "jpg", deep, deepJpg]);
+  checkPng(deep16, 16, 64, 48);
+  checkPng(deep8, 8, 64, 48);
+  const dj = readFileSync(deepJpg);
+  assert(dj[0] === 0xff && dj[1] === 0xd8, "deep JPEG SOI");
+  assert(dj[dj.length - 2] === 0xff && dj[dj.length - 1] === 0xd9, "deep JPEG EOI");
+  console.log("m4 cli self-test: PNG8 / PNG16 / JPEG / deep10 all well-formed");
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

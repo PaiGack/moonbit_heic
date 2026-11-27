@@ -351,6 +351,8 @@ pub fn deblock_frame(
   beta_off : Int32,
   tc_off : Int32,
   deblock_off : Bool,
+  bit_depth_luma~ : Int32 = 8,
+  bit_depth_chroma~ : Int32 = 8,
 ) -> Result[Unit, FilterError] {
   let w = st.width
   let h = st.height
@@ -377,6 +379,7 @@ pub fn deblock_frame(
         if !((vertical && x == 0) || (!vertical && y == 0)) {
           deblock_edge(
             planes, st, qp_y, beta_off, tc_off, x, y, vertical, stride_y, stride_c,
+            bit_depth_luma, bit_depth_chroma,
           )
         }
         x += 8
@@ -401,6 +404,8 @@ fn deblock_edge(
   vertical : Bool,
   stride_y : Int32,
   stride_c : Int32,
+  bit_depth_luma : Int32,
+  bit_depth_chroma : Int32,
 ) -> Unit {
   let w = st.width
   let h = st.height
@@ -430,7 +435,7 @@ fn deblock_edge(
     let qp = (st.qp_y[pt] + st.qp_y[qt] + 1) >> 1
     no_p[g] = st.no_filter[pt]
     no_q[g] = st.no_filter[qt]
-    let bt = beta_tc(qp, bs, beta_off, tc_off, 8)
+    let bt = beta_tc(qp, bs, beta_off, tc_off, bit_depth_luma)
     if bt.beta != 0 && bt.tc != 0 {
       let strip = gather_luma(planes.y, w, h, x, y, k, vertical, stride_y)
       plan[g] = Some(deblock_luma_plan(strip, bt.beta, bt.tc))
@@ -449,8 +454,9 @@ fn deblock_edge(
       continue
     }
     let qp_cb = chroma_qp(clip3(qp_c[g], 0, 57), 1)
-    let bt = beta_tc(qp_cb, 2, beta_off, tc_off, 8)
+    let bt = beta_tc(qp_cb, 2, beta_off, tc_off, bit_depth_chroma)
     let tc = bt.tc
+    let max_c = (1 << bit_depth_chroma) - 1
     if tc == 0 {
       continue
     }
@@ -476,8 +482,8 @@ fn deblock_edge(
         planes.cr[off],
         planes.cr[off + step],
       ]
-      let o_cb = chroma_line(in_cb, tc, 255, no_p[g], no_q[g])
-      let o_cr = chroma_line(in_cr, tc, 255, no_p[g], no_q[g])
+      let o_cb = chroma_line(in_cb, tc, max_c, no_p[g], no_q[g])
+      let o_cr = chroma_line(in_cr, tc, max_c, no_p[g], no_q[g])
       if !no_p[g] {
         planes.cb[off - step] = o_cb[1]
         planes.cr[off - step] = o_cr[1]
@@ -497,7 +503,13 @@ fn deblock_edge(
           continue
         }
         let strip = gather_luma(planes.y, w, h, x, y, 4 * g, vertical, stride_y)
-        let out = deblock_luma_apply(strip, pl, 8, no_p[g], no_q[g])
+        let out = deblock_luma_apply(
+          strip,
+          pl,
+          bit_depth_luma,
+          no_p[g],
+          no_q[g],
+        )
         scatter_luma(planes.y, out, w, h, x, y, 4 * g, vertical, stride_y)
       }
     }

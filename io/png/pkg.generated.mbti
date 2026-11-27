@@ -10,6 +10,8 @@ pub fn crc32(Bytes) -> UInt32
 
 pub fn encode(@color.Rgba8, options? : EncodeOptions) -> Bytes raise PngError
 
+pub fn encode16(@color.Rgba16, options? : EncodeOptions) -> Bytes raise PngError
+
 pub fn has_signature(Bytes) -> Bool
 
 pub let signature : Bytes

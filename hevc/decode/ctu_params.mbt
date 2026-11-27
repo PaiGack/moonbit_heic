@@ -84,6 +84,8 @@ pub fn ctu_frame_input(
   let params : @ctu.CtuParams = {
     width: w,
     height: h,
+    bit_depth_luma: sps.bit_depth_luma,
+    bit_depth_chroma: sps.bit_depth_chroma,
     ctb_log2: sps.ctb_log2_size_y,
     min_cb_log2: sps.min_cb_log2_size_y,
     min_tb_log2: sps.min_tb_log2_size_y,
@@ -117,6 +119,9 @@ pub fn ctu_frame_input(
     slice_addr_rs,
   }
   let config : @reconstruct.ReconConfig = {
+    bit_depth_luma: sps.bit_depth_luma,
+    bit_depth_chroma: sps.bit_depth_chroma,
+    persistent_rice_adaptation: sps.persistent_rice_adaptation,
     sign_data_hiding: pps.sign_data_hiding_enabled,
     strong_intra_smoothing: sps.strong_intra_smoothing,
     intra_smoothing_disabled: sps.intra_smoothing_disabled,

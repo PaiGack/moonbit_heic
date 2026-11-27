@@ -106,6 +106,29 @@ test "compression level is honoured" {
 }
 
 ///|
+
+///|
+/// A decoded 9..16-bit source keeps its real samples: no byte duplication,
+/// and IHDR declares 16 bits per channel.
+test "encode16 writes real big-endian 16-bit samples" {
+  let px : Array[Byte] = [
+    b'\x12', b'\x34', b'\x56', b'\x78', b'\x9a', b'\xbc', b'\xde', b'\xf0',
+  ]
+  let img = @image.rgba16(1L, 1L, Bytes::from_array(px))
+  let data = @png.encode16(img)
+  assert_true(@png.has_signature(data))
+  let ihdr = find_chunk(data, b"IHDR").unwrap()
+  assert_eq(ihdr[8], b'\x10')
+  assert_eq(ihdr[9], b'\x06')
+  let raw = @zlib.decompress(find_chunk(data, b"IDAT").unwrap())
+  assert_eq(raw.length(), 9)
+  assert_eq(raw[0], b'\x01')
+  for i in 0..<8 {
+    assert_eq(raw[i + 1], px[i])
+  }
+}
+
+///|
 test "ICC profile lands in iCCP, verbatim after decompression" {
   let profile = b"fake-icc-profile-bytes"
   let img = solid(1L, 1L, 1, 2, 3, 4)

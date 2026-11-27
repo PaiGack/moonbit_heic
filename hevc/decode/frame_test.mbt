@@ -87,11 +87,13 @@ test "decode_i_frame reconstructs the real IDR access unit" {
 }
 
 ///|
-test "a non-Main profile is refused at the decode entry point" {
+test "a depth outside 8..16 is refused at the decode entry point" {
   let au = idr_au()
-  let tenbit = { ..au.sps, bit_depth_luma: 10, }
+  // The parser never produces 17, so this is a hand-edited SPS: the decode
+  // gate must still refuse it before touching the planes.
+  let too_deep = { ..au.sps, bit_depth_luma: 17, }
   assert_true(
-    match @decode.decode_i_frame(tenbit, au.pps, au) {
+    match @decode.decode_i_frame(too_deep, au.pps, au) {
       Err(UnsupportedProfile) => true
       _ => false
     },

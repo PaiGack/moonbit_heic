@@ -105,11 +105,13 @@ try {
   }
 
   // ---- 3. exit codes on the refusal matrix ------------------------------
-  // Build a 10-bit-claiming container from the same small stream, then feed
-  // the harness's own good case for 0. The rest come from heif/testdata and
-  // deliberately corrupted bytes.
+  // Build a 10-bit-claiming container from the same 8-bit stream: the SPS is
+  // authoritative, so it still decodes (as an 8-bit picture). A different
+  // copy with an unknown profile id must still be refused. The rest come
+  // from heif/testdata and deliberately corrupted bytes.
   const good = join(dir, CASES[0] + ".heic");
   const fake10 = join(dir, "fake10.heic");
+  const fakeProfile = join(dir, "fake_profile.heic");
   {
     const bytes = Buffer.from(readFileSync(good));
     const i = bytes.indexOf(Buffer.from("hvcC"));
@@ -117,6 +119,8 @@ try {
     bytes[i + 4 + 18] = 0xfa;
     bytes[i + 4 + 1] = (bytes[i + 4 + 1] & 0xe0) | 2; // profile_idc = Main 10
     writeFileSync(fake10, bytes);
+    bytes[i + 4 + 1] = (bytes[i + 4 + 1] & 0xe0) | 5; // profile_idc = reserved
+    writeFileSync(fakeProfile, bytes);
   }
   const missing = join(dir, "nope.heic");
   const truncated = join(dir, "truncated.heic");
@@ -138,7 +142,8 @@ try {
   const matrix = [
     { label: "good -> 0", args: [good, join(dir, "ok.png")], want: 0 },
     { label: "unreadable -> 1", args: [missing, join(dir, "no.png")], want: 1 },
-    { label: "10-bit profile -> 2", args: [fake10, join(dir, "ten.png")], want: 2 },
+    { label: "10-bit claim, 8-bit SPS -> 0", args: [fake10, join(dir, "ten.png")], want: 0 },
+    { label: "unknown profile -> 2", args: [fakeProfile, join(dir, "badprofile.png")], want: 2 },
     { label: "grid -> 2", args: [join(root, "heif/testdata/grid.heic"), join(dir, "grid.png")], want: 2 },
     { label: "4:2:2 -> 2", args: [join(root, "heif/testdata/chroma422.heic"), join(dir, "c422.png")], want: 2 },
     { label: "truncated -> 3", args: [truncated, join(dir, "trunc.png")], want: 3 },

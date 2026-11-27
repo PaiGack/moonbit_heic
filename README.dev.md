@@ -16,14 +16,16 @@ split·cbf 上下文与 8.4.2 MPM，真实 Go 编码器码流往返对拍）、C
 以及把它们接成整帧的 CTU quadtree/TU/PU 语法主循环（ctu 层：按 7.3.8 的
 bin 顺序驱动 quadtree → CU → transformTree → transformUnit，每个变换块调
 `reconstruct_block`）。`decode_i_frame` 现在对单 slice、单 tile、无 WPP 的
-Main 8bit 4:2:0 I 帧真正返回 `Yuv420p8`，与上游 `*_ref.yuv` 逐像素一致；
+4:2:0、8–16 bit I 帧真正返回 `Yuv420p`（8 bit 每样本一字节，
+9–16 bit 每样本两大端字节），与上游 `*_ref.yuv` 逐像素一致；
 帧级去块（8.7.2）也已接进 decode 路径：CTU 主循环记录真实的 TU/PU 边界、
 每 4×4 块 QP 与 cbf/noFilter，`deblock_frame` 据此只滤真正的边缘，
 `encoder_lossy_32x32.h265` 的 109 个像素变化由上游完整解码 YUV 逐字节验收；
 最后一层把 SAO 语法/应用、scaling list、PCM、transform skip、transquant
 bypass、cu_chroma_qp_offset 全部接进 CTU 主循环与 decode 路径，14 帧端到端
 固件（含 4032×3024 大图）逐像素 / 指纹对齐上游，`decode_i_frame` 对单 slice
-单 tile 无 WPP 的 Main 8bit 4:2:0 I 帧已完整交付。
+单 tile 无 WPP 的 8–16 bit 4:2:0 I 帧已完整交付。10-bit 一致性码流与
+12-bit 上游编码码流的整帧 YUV 也逐样本对齐（见文末「深位深验证」）。
 
 M1 只搬字节，不解码：给它一个 iPhone `.heic`，它告诉你「主图是哪个 item、
 载荷在文件哪个偏移、多长、编码参数是什么」。
@@ -55,9 +57,11 @@ for s in au.slices {
 }
 ```
 
-`parse_sps` 只放行 Main（profile_idc 1，8bit 4:2:0；Main Still Picture
-`profile_idc=3` 也放行）：其余一概 `UnsupportedProfile(profile_idc~,
+`parse_sps` 放行 4:2:0、8–16 bit 的 Main / Main 10 / Main Still /
+RExt（`profile_idc` 1–4）：其余一概 `UnsupportedProfile(profile_idc~,
 chroma_format_idc~, bit_depth_luma~)`，把拒绝的原因说清楚，而不是静默糊过去。
+SPS range extension 的 `extended_precision`（transform range / Rice 上限 /
+transform-skip 缩放同时改变）仍按 `Unsupported` 拒绝，Main 10 不使用它。
 
 M3 的这几层都用上游 Go 的真值和独立生成的 golden 码流逐 bin / 逐值对拍：
 CABAC 的 8400 个 bin 与独立算术编码器写的码流逐位一致；扫描表、变换矩阵、
@@ -95,7 +99,7 @@ checksum + 64 个探针逐样本对齐。固件共 14 帧：`sao.h265` /
 等由真实 Go 解码器给真值；每层同样有 golden `--check` + 独立 JS
 crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
 
-范围边界：接受单 slice、单 tile、无 WPP 的 Main 8bit 4:2:0 纯 I 帧，
+范围边界：接受单 slice、单 tile、无 WPP 的 8–16 bit 4:2:0 纯 I 帧，
 且上述工具全部打开也照解。多 slice 拼接、tiles、WPP 仍明确返回
 `DecodeError`（不伪造像素）——tiles/WPP 是 Issue「单线程（放弃 WPP/tiles
 并行）」锁死的范围外；带权威 `*_ref.yuv` 的多 slice 固件全都同时开 WPP，
@@ -104,7 +108,7 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
 
 ## M4：从 YUV 到能看的图
 
-`decode_i_frame` 吐出 `Yuv420p8` 之后，M4 把它变成 PNG / JPEG：
+`decode_i_frame` 吐出 `Yuv420p` plane 之后，M4 把它变成 PNG / JPEG：
 
 - `color/`：BT.601 / BT.709 / BT.2020 三套矩阵（`nclx` 的
   `matrix_coefficients` 选择）、limited / full range、4:2:0 最邻近上采样、
@@ -113,8 +117,9 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
   `imir`（水平/垂直），最后交给编码器。
 - `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16、可控 DEFLATE 级别
   （复用 MoonBit core 的 `compress/zlib`）、CRC-32、以及 `colr`/`prof` 的
-  ICC profile 原样塞进 `iCCP`。16bit 容器目前只由命令行 `--16bit` 触发；
-  `pixi` 不参与这个决定（解码器只出 8bit，bit depth 由 SPS 说了算）。
+  ICC profile 原样塞进 `iCCP`。8 bit 源由 `--16bit` 扩成 16-bit 容器；
+  9–16 bit 源默认走真 16-bit 编码，`--8bit` 才降采样。`pixi` 不参与这个决定，
+  bit depth 由 SPS 说了算。
 - `heic2png` 的 `-o` 指向一个不存在的上级目录时不会创建它，直接报
   `cannot write`（退出码 1）。
 - `io/jpeg/`：自写 baseline 编码器，RGB→YCbCr→8×8 DCT→质量可调量化→
@@ -293,6 +298,24 @@ HEVC / H.265 受多个专利池（MPEG LA / Access Advance 等）覆盖。**本�
 不授予任何专利权利**，也不对「使用本解码器是否需要授权」作任何陈述。
 上面的 MIT / Apache-2.0 只覆盖软件著作权，不覆盖标准必要专利。对外分发、
 商用部署前请自行取得相应许可。
+
+## 深位深验证（8–16 bit）
+
+8–16 bit 的 `QpBdOffsetY/C`、反量化位移、帧内 substitute / clip、deblock
+`beta/tc` 缩放、SAO 的 band shift / offset 上限、PCM 对齐都按样本深度走；
+尺寸与位移仍是 `Int64` / `Int32`，只有在分配 byte plane 时才 `.to_int()`。
+9–16 bit 的 plane 每样本写两个大端字节，颜色层把它归一到 16-bit RGBA，
+PNG 直接写 IHDR bit depth 16；JPEG 只能 baseline 8 bit，由 `--8bit` 显式降采样。
+
+真值来自上游 Go 解码器：`scripts/export_deep_golden_test.go` 拷进上游
+`hevc/` 后用 `-tags noasm` 跑，产出 `scripts/deep_golden.json`；
+`scripts/gen_deep_golden.mjs` 生成 `hevc/decode/deep_golden.mbt`，
+`hevc/decode/deep_frame_test.mbt` 对两帧整帧 Y/Cb/Cr 逐样本断言。
+两帧分别是上游 10-bit 一致性码流 `10bit_128x128.h265`（只取单 slice IDR）
+与上游编码器现造的 12-bit 单 slice I 帧 `encoded12_64x64.h265`；
+上游自带的 `main12_176x144.h265` 开 WPP，仍在本端口范围外。
+`scripts/m4_cli_selftest.mjs` 另用 `deep10.heic` 验证 16-bit PNG、
+`--8bit` PNG 与 JPEG 三条 CLI 路径。CI 的 `golden.sh` 会 `--check` 固件。
 
 ## 已知限制（性能记录）
 

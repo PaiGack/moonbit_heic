@@ -71,6 +71,8 @@ fn sao_frame_impl(
   st : FilterState,
   get_param : (Int32, Int32) -> SaoParams,
   sao_on : Bool,
+  bit_depth_luma : Int32,
+  bit_depth_chroma : Int32,
 ) -> Result[Unit, SaoError] {
   if !sao_on {
     return Ok(())
@@ -98,6 +100,10 @@ fn sao_frame_impl(
   for c_idx in 0..<3 {
     let sw = if c_idx > 0 { 2 } else { 1 }
     let sh = if c_idx > 0 { 2 } else { 1 }
+    // 8.7.3: the band shift and the sample clip follow the component depth.
+    let depth = if c_idx == 0 { bit_depth_luma } else { bit_depth_chroma }
+    let shift = depth - 5
+    let max_v = (1 << depth) - 1
     let pw = w / sw
     let ph = h / sh
     let stride = if c_idx > 0 { w / 2 } else { w }
@@ -174,6 +180,7 @@ fn sao_frame_impl(
           while xx < ilo {
             sao_sample(
               plane, src, st, stride, pw, ph, sw, sh, xx, y, p, a0, a1, b0, b1, is_band,
+              shift, max_v,
             )
             xx += 1
           }
@@ -181,6 +188,7 @@ fn sao_frame_impl(
           while xx < row_xhi {
             sao_sample(
               plane, src, st, stride, pw, ph, sw, sh, xx, y, p, a0, a1, b0, b1, is_band,
+              shift, max_v,
             )
             xx += 1
           }
@@ -206,9 +214,9 @@ fn sao_frame_impl(
             if is_band {
               for q in xx..<run {
                 let v = src[y * stride + q]
-                let k = ((v >> 3) - p.band) & 31
+                let k = ((v >> shift) - p.band) & 31
                 if k < 4 {
-                  plane[y * stride + q] = clip3(v + p.offset[k], 0, 255)
+                  plane[y * stride + q] = clip3(v + p.offset[k], 0, max_v)
                 }
               }
             } else {
@@ -219,7 +227,7 @@ fn sao_frame_impl(
                 let cat = sign_i32(v - va) + sign_i32(v - vb)
                 if cat != 0 {
                   let k = if cat > 0 { cat + 1 } else { cat + 2 }
-                  plane[y * stride + q] = clip3(v + p.offset[k], 0, 255)
+                  plane[y * stride + q] = clip3(v + p.offset[k], 0, max_v)
                 }
               }
             }
@@ -253,6 +261,8 @@ fn sao_sample(
   b0 : Int32,
   b1 : Int32,
   is_band : Bool,
+  shift : Int32,
+  max_v : Int32,
 ) -> Unit {
   let ti = tb_index(st, x * sw, y * sh)
   if ti >= 0 && ti < st.no_filter.length() && st.no_filter[ti] {
@@ -260,9 +270,9 @@ fn sao_sample(
   }
   let v = src[y * stride + x]
   if is_band {
-    let k = ((v >> 3) - p.band) & 31
+    let k = ((v >> shift) - p.band) & 31
     if k < 4 {
-      plane[y * stride + x] = clip3(v + p.offset[k], 0, 255)
+      plane[y * stride + x] = clip3(v + p.offset[k], 0, max_v)
     }
     return
   }
@@ -281,7 +291,7 @@ fn sao_sample(
   let cat = sign_i32(v - va) + sign_i32(v - vb)
   if cat != 0 {
     let k = if cat > 0 { cat + 1 } else { cat + 2 }
-    plane[y * stride + x] = clip3(v + p.offset[k], 0, 255)
+    plane[y * stride + x] = clip3(v + p.offset[k], 0, max_v)
   }
 }
 
@@ -294,12 +304,16 @@ pub fn sao_frame(
   st : FilterState,
   params : Array[SaoParams],
   sao_on : Bool,
+  bit_depth_luma~ : Int32 = 8,
+  bit_depth_chroma~ : Int32 = 8,
 ) -> Result[Unit, SaoError] {
   sao_frame_impl(
     planes,
     st,
     fn(ctb : Int32, _c_idx : Int32) -> SaoParams { params[ctb] },
     sao_on,
+    bit_depth_luma,
+    bit_depth_chroma,
   )
 }
 
@@ -315,6 +329,8 @@ pub fn sao_frame_components(
   params : Array[Array[SaoParams]],
   sao_luma : Bool,
   sao_chroma : Bool,
+  bit_depth_luma~ : Int32 = 8,
+  bit_depth_chroma~ : Int32 = 8,
 ) -> Result[Unit, SaoError] {
   sao_frame_impl(
     planes,
@@ -329,5 +345,7 @@ pub fn sao_frame_components(
       }
     },
     true,
+    bit_depth_luma,
+    bit_depth_chroma,
   )
 }

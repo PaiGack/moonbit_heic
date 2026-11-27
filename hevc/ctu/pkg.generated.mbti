@@ -34,6 +34,8 @@ pub(all) struct CtuFrameState {
 pub(all) struct CtuParams {
   width : Int32
   height : Int32
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
   ctb_log2 : Int32
   min_cb_log2 : Int32
   min_tb_log2 : Int32

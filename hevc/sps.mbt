@@ -376,6 +376,13 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     if s.implicit_rdpcm || s.explicit_rdpcm || s.cabac_bypass_alignment {
       raise Unsupported
     }
+    // Extended precision changes the transform range, the residual Rice
+    // limit and transform-skip scaling together. Main 10 never sets it; a
+    // stream that does needs the whole RExt path, which this port does not
+    // claim. Higher bit depths without it are supported up to 16.
+    if s.extended_precision {
+      raise Unsupported
+    }
     if multilayer_extension || extension_3d || scc_extension {
       raise Unsupported
     }

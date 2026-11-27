@@ -50,10 +50,10 @@ fn list(xs : Array[Int32]) -> String {
 }
 
 ///|
-fn parse_main10_is_outside_the_profile() -> Unit raise Error {
+fn parse_main10_sps_keeps_its_depth() -> Unit raise Error {
   // The first VPS, SPS and PPS of 10bit_128x128.h265. Everything up to the
-  // profile check parses; the picture itself is Main 10, which this port does
-  // not decode, so the SPS is refused by name rather than silently accepted.
+  // profile check parses; the picture itself is Main 10 4:2:0, which this
+  // port decodes with 16-bit working samples.
   let vps = b"\x40\x01\x0c\x01\xff\xff\x02\x20\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x1e\xba\x02\x40"
   let sps = b"\x42\x01\x01\x02\x20\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x1e\xa0\x10\x20\x20\x4d\x96\xe9\x6f\x0b\x80\x40\x00\x00\xfa\x00\x00\x1d\x4c\x02"
   let pps = b"\x44\x01\xc0\x71\x81\xa4\x80"
@@ -66,15 +66,11 @@ fn parse_main10_is_outside_the_profile() -> Unit raise Error {
     "vps id=0 maxLayers=0 maxSub=0 nesting=true ptl={profileSpace:0 tierFlag:false profileIDC:2 levelIDC:30 compatFlags:536870912} buffering=[2 0 0 0 0 0 0] reorder=[0 0 0 0 0 0 0] latency=[1 0 0 0 0 0 0]",
   )
 
-  let refused = try {
-    ignore(@hevc.parse_sps(sps))
-    None
-  } catch {
-    @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
-      Some((profile_idc, chroma_format_idc, bit_depth_luma))
-    _ => None
-  }
-  assert_eq(refused, Some((2, 1, 10)))
+  let ten = @hevc.parse_sps(sps)
+  assert_eq(ten.ptl.profile_idc, 2)
+  assert_eq(ten.chroma_format_idc, 1)
+  assert_eq(ten.bit_depth_luma, 10)
+  assert_eq(ten.bit_depth_chroma, 10)
 
   // The PPS is Main-independent and still parses.
   let p = @hevc.parse_pps(pps)
@@ -85,8 +81,8 @@ fn parse_main10_is_outside_the_profile() -> Unit raise Error {
 }
 
 ///|
-test "parse_main10_is_outside_the_profile" {
-  parse_main10_is_outside_the_profile()
+test "parse_main10_sps_keeps_its_depth" {
+  parse_main10_sps_keeps_its_depth()
 }
 
 ///|

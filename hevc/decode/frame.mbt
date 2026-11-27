@@ -21,31 +21,56 @@ pub(all) enum DecodeError {
 }
 
 ///|
-/// A planar 8-bit 4:2:0 picture, the M3 deliverable. Dimensions are Int64
-/// because a picture width is a size, and the planes are fixed-size byte
-/// arrays sized through FrameBuffer's Int64 arithmetic.
-pub(all) struct Yuv420p8 {
+/// A planar 4:2:0 picture. At 8 bits each sample is one byte; for 9..16 bits
+/// it is two big-endian bytes, the same layout PNG uses for 16-bit channels.
+/// Keeping the byte carrier means the existing byte-exact frame golden tests
+/// still read an 8-bit picture verbatim, while a deep picture carries its
+/// full sample value without narrowing. Dimensions are Int64 because a
+/// picture width is a size, and the planes are sized through FrameBuffer's
+/// Int64 arithmetic.
+pub(all) struct Yuv420p {
   y : FixedArray[Byte]
   u : FixedArray[Byte]
   v : FixedArray[Byte]
   width : Int64
   height : Int64
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
 }
+
+///|
+/// The name the M3 tests and callers use for the same picture type.
+pub type Yuv420p8 = Yuv420p
 
 ///|
 /// Total samples across all three planes, as an Int64. Kept as a size
 /// computation so the 32-bit counterexample is visible in the test.
-pub fn Yuv420p8::total_samples(self : Yuv420p8) -> Int64 {
+pub fn Yuv420p::total_samples(self : Yuv420p) -> Int64 {
   let cw = (self.width + 1L) / 2L
   let ch = (self.height + 1L) / 2L
   self.width * self.height + cw * ch * 2L
 }
 
 ///|
+/// Bytes per sample in the planes: one at 8 bits, two above it.
+pub fn Yuv420p::bytes_per_sample(self : Yuv420p) -> Int32 {
+  if self.bit_depth_luma > 8 || self.bit_depth_chroma > 8 {
+    2
+  } else {
+    1
+  }
+}
+
+///|
 let max_frame_index : Int64 = 2147483647L
 
 ///|
-let max_frame_bytes : Int64 = 268435456L
+/// The old guard was 256 MB of samples; keep that bound on sample count and
+/// allow twice the byte budget for a deep picture.
+let max_frame_samples : Int64 = 268435456L
+
+///|
+let max_frame_bytes : Int64 = 536870912L
 
 ///|
 /// A freshly allocated, zeroed picture buffer for a sequence. This is the
@@ -55,23 +80,36 @@ let max_frame_bytes : Int64 = 268435456L
 pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
   let w = sps.pic_width_in_luma_samples.to_int64()
   let h = sps.pic_height_in_luma_samples.to_int64()
-  if w <= 0L || h <= 0L {
+  if w <= 0L ||
+    h <= 0L ||
+    sps.bit_depth_luma < 8 ||
+    sps.bit_depth_luma > 16 ||
+    sps.bit_depth_chroma < 8 ||
+    sps.bit_depth_chroma > 16 {
     return Err(InvalidStream)
   }
   let fb = FrameBuffer::new(w, h, sps.sub_width_c, sps.sub_height_c)
-  if fb.total_size() > max_frame_bytes ||
-    fb.luma_size > max_frame_index ||
-    fb.chroma_size > max_frame_index {
+  let bps = if sps.bit_depth_luma > 8 || sps.bit_depth_chroma > 8 {
+    2L
+  } else {
+    1L
+  }
+  if fb.total_size() > max_frame_samples ||
+    fb.total_size() * bps > max_frame_bytes ||
+    fb.luma_size * bps > max_frame_index ||
+    fb.chroma_size * bps > max_frame_index {
     return Err(InvalidStream)
   }
-  let luma = fb.luma_size.to_int()
-  let chroma = fb.chroma_size.to_int()
+  let luma = (fb.luma_size * bps).to_int()
+  let chroma = (fb.chroma_size * bps).to_int()
   Ok({
     y: FixedArray::make(luma, b'\x00'),
     u: FixedArray::make(chroma, b'\x00'),
     v: FixedArray::make(chroma, b'\x00'),
     width: w,
     height: h,
+    bit_depth_luma: sps.bit_depth_luma,
+    bit_depth_chroma: sps.bit_depth_chroma,
   })
 }
 
@@ -86,7 +124,8 @@ pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
 /// reference-sample smoothing, chroma QP, residual coefficient syntax, CABAC)
 /// are byte-exact checked in `hevc/recon`, `hevc/residual`, `hevc/cabac`,
 /// `hevc/geometry` and `hevc/reconstruct`. The working planes are Int32
-/// samples and are copied into the returned `Yuv420p8` bytes at the end.
+/// samples and are copied into the returned picture at the end: one byte
+/// per sample at 8 bits, two big-endian bytes above it.
 ///
 /// Scope: a single slice, single tile, no WPP (the Issue's single-thread
 /// lock). Every other Main-profile tool is wired: SAO (7.3.8.3 / 8.7.3),
@@ -104,8 +143,10 @@ pub fn decode_i_frame(
   pps : @hevc.PPS,
   au : @hevc.AccessUnit,
 ) -> Result[Yuv420p8, DecodeError] {
-  if sps.bit_depth_luma != 8 ||
-    sps.bit_depth_chroma != 8 ||
+  if sps.bit_depth_luma < 8 ||
+    sps.bit_depth_luma > 16 ||
+    sps.bit_depth_chroma < 8 ||
+    sps.bit_depth_chroma > 16 ||
     sps.chroma_format_idc != 1 ||
     sps.separate_colour_plane {
     return Err(UnsupportedProfile)
@@ -144,11 +185,12 @@ pub fn decode_i_frame(
   }
   // 9.3.2.2: contexts are seeded from SliceQpY and the I slice row.
   dec.init_contexts(input.qp_y, 2, slice.cabac_init)
-  // Working planes are Int32 samples (0..255); the Yuv420p8 bytes are filled
-  // from them once the CTU loop has produced the picture.
-  let luma : Array[Int32] = Array::make(frame.y.length(), 0)
-  let chroma : Array[Int32] = Array::make(frame.u.length(), 0)
-  let chroma2 : Array[Int32] = Array::make(frame.v.length(), 0)
+  // Working planes are Int32 samples over the whole 0..(1<<depth)-1 range;
+  // the picture bytes are filled from them once the CTU loop is done.
+  let bps = frame.bytes_per_sample()
+  let luma : Array[Int32] = Array::make(frame.y.length() / bps, 0)
+  let chroma : Array[Int32] = Array::make(frame.u.length() / bps, 0)
+  let chroma2 : Array[Int32] = Array::make(frame.v.length() / bps, 0)
   let planes : @ctu.CtuPlanes = {
     y: luma,
     cb: chroma,
@@ -169,7 +211,7 @@ pub fn decode_i_frame(
   // path drives them over a whole reconstructed picture. A stream with
   // deblocking disabled skips the pass (it is a no-op for those streams,
   // asserted byte for byte against the upstream reference YUV).
-  let lf = loop_filter_params(slice)
+  let lf = loop_filter_params(slice, bit_depth=sps.bit_depth_luma)
   let fst = match
     @loopfilter.filter_state_from_blocks(
       input.params.width,
@@ -195,6 +237,8 @@ pub fn decode_i_frame(
       lf.beta_off_div2,
       lf.tc_off_div2,
       lf.deblocking_disabled,
+      bit_depth_luma=sps.bit_depth_luma,
+      bit_depth_chroma=sps.bit_depth_chroma,
     ) {
     Ok(_) => ()
     Err(_) => return Err(InvalidStream)
@@ -223,18 +267,54 @@ pub fn decode_i_frame(
       sao,
       input.sao_luma,
       input.sao_chroma,
+      bit_depth_luma=sps.bit_depth_luma,
+      bit_depth_chroma=sps.bit_depth_chroma,
     ) {
     Ok(_) => ()
     Err(_) => return Err(InvalidStream)
   }
-  for i in 0..<frame.y.length() {
-    frame.y[i] = luma[i].to_byte()
-  }
-  for i in 0..<frame.u.length() {
-    frame.u[i] = chroma[i].to_byte()
-  }
-  for i in 0..<frame.v.length() {
-    frame.v[i] = chroma2[i].to_byte()
+  // Narrow only at the picture boundary. The reconstruction kernels clip to
+  // the component depth, but a malformed stream must still not be able to
+  // write a sample larger than the declared depth into a 16-bit plane.
+  let max_y = (1 << sps.bit_depth_luma) - 1
+  let max_c = (1 << sps.bit_depth_chroma) - 1
+  if bps == 1 {
+    for i in 0..<luma.length() {
+      frame.y[i] = luma[i].to_byte()
+    }
+    for i in 0..<chroma.length() {
+      frame.u[i] = chroma[i].to_byte()
+    }
+    for i in 0..<chroma2.length() {
+      frame.v[i] = chroma2[i].to_byte()
+    }
+  } else {
+    for i in 0..<luma.length() {
+      write_be(frame.y, i, clip_i32(luma[i], 0, max_y))
+    }
+    for i in 0..<chroma.length() {
+      write_be(frame.u, i, clip_i32(chroma[i], 0, max_c))
+    }
+    for i in 0..<chroma2.length() {
+      write_be(frame.v, i, clip_i32(chroma2[i], 0, max_c))
+    }
   }
   Ok(frame)
+}
+
+///|
+fn clip_i32(v : Int32, lo : Int32, hi : Int32) -> Int32 {
+  if v < lo {
+    lo
+  } else if v > hi {
+    hi
+  } else {
+    v
+  }
+}
+
+///|
+fn write_be(plane : FixedArray[Byte], i : Int32, v : Int32) -> Unit {
+  plane[i * 2] = ((v >> 8) & 0xFF).to_byte()
+  plane[i * 2 + 1] = (v & 0xFF).to_byte()
 }

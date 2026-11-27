@@ -85,7 +85,13 @@ pub fn transfer_is_identity(transfer : Int32) -> Bool {
 /// "minimal mapping" this port promises is a fixed 1000-nit peak: invert the
 /// PQ EOTF, then clip to 0..1 so the output stays display-referred SDR.
 pub fn pq_to_linear(code : Int32) -> Double {
-  let n = code.to_double() / 1023.0
+  pq_to_linear_n(code, 1023)
+}
+
+///|
+/// PQ with the code range taken from the sample depth (1023 at 10 bits).
+fn pq_to_linear_n(code : Int32, max_v : Int32) -> Double {
+  let n = code.to_double() / max_v.to_double()
   let m1 = 2610.0 / 16384.0
   let m2 = 2523.0 / 4096.0 * 128.0
   let c1 = 3424.0 / 4096.0
@@ -102,7 +108,13 @@ pub fn pq_to_linear(code : Int32) -> Double {
 /// HLG (ARIB STD-B67) inverse OETF, then the BT.2100 reference EOTF with a
 /// 1000-nit system gamma of 1.2. Same "clip to SDR" contract as PQ.
 pub fn hlg_to_linear(code : Int32) -> Double {
-  let e = code.to_double() / 1023.0
+  hlg_to_linear_n(code, 1023)
+}
+
+///|
+/// HLG with the code range taken from the sample depth.
+fn hlg_to_linear_n(code : Int32, max_v : Int32) -> Double {
+  let e = code.to_double() / max_v.to_double()
   let a = 0.17883277
   let b = 0.28466892
   let c = 0.55991073
@@ -124,12 +136,24 @@ pub fn apply_transfer(
   desc : ColorDescription,
   sample : Int32,
 ) -> Int32 raise ColorError {
+  apply_transfer_to(desc, sample, 255)
+}
+
+///|
+/// Apply the transfer in the source sample's own range: 0..255 at eight
+/// bits, 0..(1<<depth)-1 for a deep picture. The matrix stage below scales
+/// to the output depth afterwards.
+fn apply_transfer_to(
+  desc : ColorDescription,
+  sample : Int32,
+  max_v : Int32,
+) -> Int32 raise ColorError {
   if transfer_is_identity(desc.transfer) {
     return sample
   }
   match desc.transfer {
-    16 => (pq_to_linear(sample) * 255.0).to_int()
-    18 => (hlg_to_linear(sample) * 255.0).to_int()
+    16 => (pq_to_linear_n(sample, max_v) * max_v.to_double() + 0.5).to_int()
+    18 => (hlg_to_linear_n(sample, max_v) * max_v.to_double() + 0.5).to_int()
     _ => raise UnsupportedTransfer(desc.transfer)
   }
 }
@@ -321,4 +345,223 @@ pub fn Rgba8::to_rgba16(self : Rgba8) -> Bytes raise ColorError {
     out[i * 2 + 1] = self.data[i]
   }
   Bytes::from_array(out)
+}
+
+///|
+/// A 16-bit-per-channel RGBA picture, row-major, four big-endian 16-bit
+/// channels per pixel (eight bytes). PNG's 16-bit colour type 6 uses exactly
+/// this layout, so the encoder can consume the bytes without a second copy.
+/// A 10/12/14-bit source is scaled to the full 16-bit output range, matching
+/// the upstream `image.NRGBA64` result.
+pub(all) struct Rgba16 {
+  width : Int64
+  height : Int64
+  /// Exactly `width * height * 8` bytes.
+  data : Bytes
+}
+
+///|
+fn read_be16(data : Bytes, i : Int32) -> Int32 {
+  (data[i].to_int() << 8) | data[i + 1].to_int()
+}
+
+///|
+/// A plane may be eight bits even when the picture as a whole is deep:
+/// bit_depth_luma_minus8 and bit_depth_chroma_minus8 are independent in
+/// 7.4.3.2. The byte carrier widens the shallow plane at its own sample
+/// boundary.
+fn read_sample(data : Bytes, i : Int32, bit_depth : Int32) -> Int32 {
+  if bit_depth == 8 {
+    data[i].to_int()
+  } else {
+    read_be16(data, i * 2)
+  }
+}
+
+///|
+fn put_be16(out : FixedArray[Byte], off : Int32, v : Int32) -> Unit {
+  out[off] = ((v >> 8) & 0xFF).to_byte()
+  out[off + 1] = (v & 0xFF).to_byte()
+}
+
+///|
+fn round_div(a : Int64, b : Int64) -> Int64 {
+  (a + b / 2L) / b
+}
+
+///|
+fn clamp_to(v : Int64, hi : Int64) -> Int32 {
+  if v < 0L {
+    0
+  } else if v > hi {
+    hi.to_int()
+  } else {
+    v.to_int()
+  }
+}
+
+///|
+/// Integer-exact YUV→RGB for any sample depth. H.273's limited-range
+/// constants scale with the source depth (16/219/128/224), and the matrix
+/// works in output units so a deep source fills the 16-bit output range.
+fn yuv_to_rgb_scaled(
+  desc : ColorDescription,
+  matrix : ColorMatrix,
+  y : Int32,
+  u : Int32,
+  v : Int32,
+  depth_y : Int32,
+  depth_c : Int32,
+  out_max : Int32,
+) -> (Int32, Int32, Int32) {
+  let sy : Int64 = 1L << (depth_y - 8)
+  let sc : Int64 = 1L << (depth_c - 8)
+  let max_y : Int64 = (1L << depth_y) - 1L
+  let max_c : Int64 = (1L << depth_c) - 1L
+  let out : Int64 = out_max.to_int64()
+  let (yy, uu, vv) = if desc.full_range {
+    (
+      round_div(y.to_int64() * out, max_y),
+      round_div((u.to_int64() - 128L * sc) * out, max_c),
+      round_div((v.to_int64() - 128L * sc) * out, max_c),
+    )
+  } else {
+    (
+      round_div((y.to_int64() - 16L * sy) * out, 219L * sy),
+      round_div((u.to_int64() - 128L * sc) * out, 224L * sc),
+      round_div((v.to_int64() - 128L * sc) * out, 224L * sc),
+    )
+  }
+  let s = matrix.shift
+  let one : Int64 = 1L << s
+  let kr = matrix.kr.to_int64()
+  let kb = matrix.kb.to_int64()
+  let kg = one - kr - kb
+  let r = yy + round_div(2L * (one - kr) * vv, one)
+  let b = yy + round_div(2L * (one - kb) * uu, one)
+  let g = yy -
+    round_div(2L * (kr * (one - kr) * vv + kb * (one - kb) * uu), one * kg)
+  (clamp_to(r, out), clamp_to(g, out), clamp_to(b, out))
+}
+
+///|
+/// Convert a deep planar 4:2:0 picture to 16-bit RGBA. The planes carry
+/// big-endian 16-bit samples, so this is the direct continuation of the
+/// decoder output and of PNG's 16-bit colour type 6.
+pub fn yuv420p_to_rgba16(
+  desc : ColorDescription,
+  y_plane : Bytes,
+  u_plane : Bytes,
+  v_plane : Bytes,
+  width : Int64,
+  height : Int64,
+  bit_depth_luma : Int32,
+  bit_depth_chroma : Int32,
+) -> Rgba16 raise ColorError {
+  let matrix = ColorMatrix::from_matrix_coefficients(desc.matrix)
+  if width <= 0L ||
+    height <= 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 ||
+    bit_depth_luma < 8 ||
+    bit_depth_luma > 16 ||
+    bit_depth_chroma < 8 ||
+    bit_depth_chroma > 16 {
+    raise InvalidGeometry
+  }
+  let cw = (width + 1L) / 2L
+  let ch = (height + 1L) / 2L
+  let luma_size = width * height
+  let chroma_size = cw * ch
+  let luma_bytes = if bit_depth_luma > 8 { 2L } else { 1L }
+  let chroma_bytes = if bit_depth_chroma > 8 { 2L } else { 1L }
+  if y_plane.length().to_int64() < luma_size * luma_bytes ||
+    u_plane.length().to_int64() < chroma_size * chroma_bytes ||
+    v_plane.length().to_int64() < chroma_size * chroma_bytes {
+    raise InvalidGeometry
+  }
+  let out_size = luma_size * 8L
+  if out_size > 2147483647L {
+    raise InvalidGeometry
+  }
+  let out = FixedArray::make(out_size.to_int(), b'\x00')
+  let max_y = (1 << bit_depth_luma) - 1
+  for y in 0..<height.to_int() {
+    let cy = y / 2
+    let row = y.to_int64() * width
+    let crow = cy.to_int64() * cw
+    for x in 0..<width.to_int() {
+      let cx = x / 2
+      let yi = (row + x.to_int64()).to_int()
+      let ci = (crow + cx.to_int64()).to_int()
+      let yv = apply_transfer_to(
+        desc,
+        read_sample(y_plane, yi, bit_depth_luma),
+        max_y,
+      )
+      let (r, g, b) = yuv_to_rgb_scaled(
+        desc,
+        matrix,
+        yv,
+        read_sample(u_plane, ci, bit_depth_chroma),
+        read_sample(v_plane, ci, bit_depth_chroma),
+        bit_depth_luma,
+        bit_depth_chroma,
+        65535,
+      )
+      let o = yi * 8
+      put_be16(out, o, r)
+      put_be16(out, o + 2, g)
+      put_be16(out, o + 4, b)
+      put_be16(out, o + 6, 65535)
+    }
+  }
+  { width, height, data: Bytes::from_array(out), }
+}
+
+///|
+/// Compose a full-size alpha plane into a 16-bit RGBA picture. The alpha
+/// item may itself be 8-bit; its samples are widened to the 16-bit range.
+pub fn apply_alpha16(
+  image : Rgba16,
+  alpha : Bytes,
+  bit_depth : Int32,
+) -> Rgba16 raise ColorError {
+  let size = image.width * image.height
+  let scale = if bit_depth == 8 { 2L } else { 1L }
+  if alpha.length().to_int64() < size * scale ||
+    (bit_depth != 8 && (bit_depth < 9 || bit_depth > 16)) {
+    raise InvalidGeometry
+  }
+  let out = FixedArray::make(image.data.length(), b'\x00')
+  let max_v : Int64 = (1L << bit_depth) - 1L
+  for i in 0..<size.to_int() {
+    let o = i * 8
+    let a = if bit_depth == 8 {
+      alpha[i].to_int64() * 257L
+    } else {
+      round_div(read_be16(alpha, i * 2).to_int64() * 65535L, max_v)
+    }
+    for c in 0..<6 {
+      out[o + c] = image.data[o + c]
+    }
+    put_be16(out, o + 6, clamp_to(a, 65535L))
+  }
+  { width: image.width, height: image.height, data: Bytes::from_array(out), }
+}
+
+///|
+/// Down-convert a 16-bit RGBA picture to eight bits (JPEG's input format).
+/// The rounding is the same round-half-up used when widening, so an 8-bit
+/// source round-trips through the 16-bit path unchanged.
+pub fn Rgba16::to_rgba8(self : Rgba16) -> Rgba8 raise ColorError {
+  let declared = self.width * self.height * 4L
+  if declared > 2147483647L || self.data.length().to_int64() < declared * 2L {
+    raise InvalidGeometry
+  }
+  let out = FixedArray::make(declared.to_int(), b'\x00')
+  for i in 0..<declared.to_int() {
+    out[i] = round_div(read_be16(self.data, i * 2).to_int64() * 255L, 65535L).to_byte()
+  }
+  { width: self.width, height: self.height, data: Bytes::from_array(out), }
 }

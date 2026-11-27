@@ -43,6 +43,10 @@ pub(all) struct CtuParams {
   /// Picture luma dimensions, as Int32 plane coordinates.
   width : Int32
   height : Int32
+  /// 7.4.3.2 sample depths, 8..16. They enter QpBdOffset, SAO offset
+  /// magnitudes, PCM scaling and every prediction clip.
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
   ctb_log2 : Int32
   min_cb_log2 : Int32
   min_tb_log2 : Int32
@@ -539,18 +543,22 @@ fn intra_chroma_mode(st : CtuState, luma : Int32) -> Result[Int32, CtuError] {
 /// Qp'Y; chroma goes through Table 8-10 with the slice/PPS/cu offsets, all
 /// clipped as 8.6.1 prescribes.
 fn component_qp(st : CtuState, c_idx : Int32, luma_qp : Int32) -> Int32 {
+  // 8.6.3 operates on Qp'Y / Qp'C, which carry QpBdOffsetY/C. The CTU loop
+  // keeps QpY in the range [-QpBdOffsetY, 51] because CABAC contexts and the
+  // 8.6.1 wrap use that carrier; the offset is added only here.
+  let off_y = 6 * (st.params.bit_depth_luma - 8)
   if c_idx == 0 {
-    return luma_qp
+    return luma_qp + off_y
   }
   // 8.6.3: Qp'C = chromaQP(clip3(Qp'Y + pps/slice/cu offsets, -offC, 57),
-  // CAT) + offC. offC is zero for 8-bit; the three offsets all feed the
-  // table lookup, not the luma QP.
+  // CAT) + offC. The three offsets feed the table lookup, not the luma QP.
+  let off_c = 6 * (st.params.bit_depth_chroma - 8)
   let off = if c_idx == 2 {
     st.params.cr_qp_offset + st.cu_off_cr
   } else {
     st.params.cb_qp_offset + st.cu_off_cb
   }
-  @recon.chroma_qp(clip_i32(luma_qp + off, 0, 57), 1)
+  @recon.chroma_qp(clip_i32(luma_qp + off, -off_c, 57), 1) + off_c
 }
 
 ///|
@@ -631,7 +639,7 @@ fn transform_unit(
       Err(e) => return Err(e)
     }
     st.qp_coded = true
-    st.qp_y_cur = @syntax.qp_wrap(st.qp_y_pred, delta, 8)
+    st.qp_y_cur = @syntax.qp_wrap(st.qp_y_pred, delta, st.params.bit_depth_luma)
   }
   if (cbf_cb || cbf_cr) && st.params.cu_chroma_qp_offset && !st.cu_off_coded {
     let (cb, cr) = match parse_cu_chroma_qp_offset(st) {
@@ -647,9 +655,10 @@ fn transform_unit(
   // edges, and cbfLuma marks the covered 4x4 blocks (upstream markTU).
   mark_tu(st, x, y, 1 << log2_size, cbf_luma)
 
-  let qp_luma = st.qp_y_cur
-  let qp_chroma = component_qp(st, 1, qp_luma)
-  let qp_chroma2 = component_qp(st, 2, qp_luma)
+  // 8.6.3: dequantisation takes Qp'Y / Qp'C, which carry QpBdOffsetY/C.
+  let qp_luma = component_qp(st, 0, st.qp_y_cur)
+  let qp_chroma = component_qp(st, 1, st.qp_y_cur)
+  let qp_chroma2 = component_qp(st, 2, st.qp_y_cur)
 
   // Luma transform block.
   match reconstruct_tb(st, x, y, log2_size, 0, mode, qp_luma, cbf_luma) {
@@ -1038,11 +1047,12 @@ fn parse_sao_ctb(st : CtuState, rs : Int32) -> Result[Unit, CtuError] {
   let p = match
     @syntax.decode_sao(
       st.dec,
-      8,
+      st.params.bit_depth_luma,
       st.params.sao_scale_luma,
       st.params.sao_scale_chroma,
       st.params.sao_luma,
       st.params.sao_chroma,
+      bit_depth_chroma=st.params.bit_depth_chroma,
     ) {
     Ok(v) => v
     Err(_) => return Err(BadBin)
@@ -1085,8 +1095,10 @@ fn pcm_sample(
     }
     v
   }
-  let scale_y = 8 - depth_y
-  let scale_c = 8 - depth_c
+  // 8.4.4.1: PCM samples are left-aligned into the picture's sample depth.
+  // parse_sps has checked pcmBitDepth <= bitDepth, so neither shift is negative.
+  let scale_y = st.params.bit_depth_luma - depth_y
+  let scale_c = st.params.bit_depth_chroma - depth_c
   for j in 0..<size {
     for i in 0..<size {
       let v = read_bits(depth_y)

@@ -10,9 +10,17 @@ pub fn color_from_colr(Int32, Int32, Bool, Bool) -> @color.ColorDescription
 
 pub fn crop(@color.Rgba8, Crop) -> @color.Rgba8 raise TransformError
 
+pub fn crop16(@color.Rgba16, Crop) -> @color.Rgba16 raise TransformError
+
 pub fn orient(@color.Rgba8, Orientation) -> @color.Rgba8 raise TransformError
 
+pub fn orient16(@color.Rgba16, Orientation) -> @color.Rgba16 raise TransformError
+
 pub fn render(RenderInput) -> @color.Rgba8 raise
+
+pub fn render16(RenderInput16) -> @color.Rgba16 raise
+
+pub fn rgba16(Int64, Int64, Bytes) -> @color.Rgba16 raise TransformError
 
 pub fn rgba8(Int64, Int64, Bytes) -> @color.Rgba8 raise TransformError
 
@@ -47,6 +55,22 @@ pub(all) struct RenderInput {
   orientation : Orientation
   crop_rect : Crop?
   alpha : Bytes?
+  icc : Bytes?
+}
+
+pub(all) struct RenderInput16 {
+  y : Bytes
+  u : Bytes
+  v : Bytes
+  width : Int64
+  height : Int64
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
+  color : @color.ColorDescription
+  orientation : Orientation
+  crop_rect : Crop?
+  alpha : Bytes?
+  alpha_depth : Int32
   icc : Bytes?
 }
 

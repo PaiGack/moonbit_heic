@@ -64,7 +64,7 @@ pub fn decode_intra_luma_mode(@cabac.Decoder, Array[Int32]) -> Result[Int32, Syn
 
 pub fn decode_part_mode_intra(@cabac.Decoder) -> Result[Int32, SyntaxError]
 
-pub fn decode_sao(@cabac.Decoder, Int32, Int32, Int32, Bool, Bool) -> Result[Array[SaoParams], SyntaxError]
+pub fn decode_sao(@cabac.Decoder, Int32, Int32, Int32, Bool, Bool, bit_depth_chroma? : Int32) -> Result[Array[SaoParams], SyntaxError]
 
 pub let intra_dc : Int32
 

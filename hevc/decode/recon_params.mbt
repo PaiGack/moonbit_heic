@@ -27,37 +27,36 @@ pub(all) struct ReconParams {
 }
 
 ///|
-/// `clip3` on the QP carrier before the chroma-QP table lookup.
-fn clip_qp(v : Int32) -> Int32 {
-  if v < 0 {
-    0
-  } else if v > 57 {
-    57
-  } else {
-    v
-  }
-}
-
-///|
-/// Derives @ReconParams from a validated Main 8-bit 4:2:0 access unit.
+/// Derives @ReconParams from a validated 4:2:0, 8..16-bit access unit.
 ///
 /// `chroma_qp` is the one layer already wired into the reconstruction: the
 /// dequantiser scales chroma coefficients by `Qp'C`, and getting it wrong is
-/// a whole-plane error. `q_pi` is clipped to 0..57 as 8.6.1 requires, then
-/// each plane adds its offset (clamped to -12..12 by the header parser).
+/// a whole-plane error. `q_pi` is clipped per 8.6.1, then each plane adds its
+/// offset (clamped to -12..12 by the header parser).
 pub fn recon_params(
   sps : @hevc.SPS,
   pps : @hevc.PPS,
   slice : @hevc.SliceHeader,
 ) -> ReconParams {
-  let qp_y = slice.qp_y
-  // 8.6.1: Qp'C = chromaQP(clip3(Qp'Y + offset, -offC, 57), cat) + offC,
-  // where offC = 6*(bitDepthChroma-8) is zero for this 8-bit port. The
-  // offset goes INTO the table lookup, not added again after it.
+  // 8.6.1/8.6.3: Qp'Y = SliceQpY + QpBdOffsetY, and
+  // Qp'C = chromaQP(clip3(Qp'Y + offset, -offC, 57), cat) + offC with
+  // offC = 6*(bitDepthChroma-8). Both are zero at eight bits, so the
+  // existing callers keep their values.
+  let qp_y = slice.qp_y + 6 * (sps.bit_depth_luma - 8)
+  let off_c = 6 * (sps.bit_depth_chroma - 8)
   let off_cb = pps.cb_qp_offset + slice.cb_qp_offset
   let off_cr = pps.cr_qp_offset + slice.cr_qp_offset
-  let qp_cb = @recon.chroma_qp(clip_qp(qp_y + off_cb), 1)
-  let qp_cr = @recon.chroma_qp(clip_qp(qp_y + off_cr), 1)
+  let clip_c = fn(v : Int32) -> Int32 {
+    if v < -off_c {
+      -off_c
+    } else if v > 57 {
+      57
+    } else {
+      v
+    }
+  }
+  let qp_cb = @recon.chroma_qp(clip_c(qp_y + off_cb), 1) + off_c
+  let qp_cr = @recon.chroma_qp(clip_c(qp_y + off_cr), 1) + off_c
   {
     qp_y,
     qp_cb,
@@ -93,13 +92,18 @@ pub(all) struct LoopFilterParams {
 /// Derives the loop-filter parameters for one I slice. `qp_y` is SliceQpY;
 /// the offsets are already clipped to -6..6 by the header parser, so beta_tc
 /// cannot be driven into an out-of-table index.
-pub fn loop_filter_params(slice : @hevc.SliceHeader) -> LoopFilterParams {
+pub fn loop_filter_params(
+  slice : @hevc.SliceHeader,
+  bit_depth~ : Int32 = 8,
+) -> LoopFilterParams {
+  // 8.7.2.5.3 takes QpY, i.e. SliceQpY with QpBdOffsetY folded in.
+  let qp_y = slice.qp_y + 6 * (bit_depth - 8)
   let bt = @loopfilter.beta_tc(
-    slice.qp_y,
+    qp_y,
     2,
     slice.beta_offset_div2,
     slice.tc_offset_div2,
-    8,
+    bit_depth,
   )
   {
     beta_off_div2: slice.beta_offset_div2,

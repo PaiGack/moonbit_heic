@@ -459,3 +459,15 @@ pub fn encode(
   out.push(b'\xD9')
   Bytes::from_array(out)
 }
+
+///|
+/// Encode a 16-bit RGBA picture as baseline (8-bit) JPEG. Baseline JPEG has
+/// no 12/16-bit mode here, so the samples are rounded down to eight bits;
+/// PNG is the lossless path for deep sources.
+pub fn encode16(
+  image : @color.Rgba16,
+  options~ : EncodeOptions = EncodeOptions::default(),
+) -> Bytes raise JpegError {
+  let eight = image.to_rgba8() catch { _ => raise InvalidImage }
+  encode(eight, options~)
+}

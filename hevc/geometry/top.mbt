@@ -166,6 +166,7 @@ pub fn gather_ref(
   c_idx : Int32,
   sub_w : Int32,
   sub_h : Int32,
+  bit_depth~ : Int32 = 8,
 ) -> RefResult {
   let sw = if c_idx > 0 { sub_w } else { 1 }
   let sh = if c_idx > 0 { sub_h } else { 1 }
@@ -215,8 +216,10 @@ pub fn gather_ref(
     }
   }
   if first < 0 {
+    // 8.4.4.2.2: mid-grey is 1 << (bitDepth - 1), 128 only at eight bits.
+    let mid = 1 << (bit_depth - 1)
     for i in 0..<size {
-      s[i] = 128
+      s[i] = mid
     }
   } else {
     s[0] = s[first]

@@ -1,15 +1,12 @@
 ///|
-/// The one profile this port decodes goes through, and the one beside it does
-/// not. The upstream test set is Main plus Main 10, so the same SPS with the
-/// three fields that put it out of scope changed is exactly what the gate has
-/// to catch.
-test "main profile is the only one that gets through" {
+/// The profiles this port decodes all name the same 4:2:0 toolset; sample
+/// depth is a separate capability checked alongside the chroma format.
+test "main and main still picture get through" {
   let tu8_sps = @hevc.split_annex_b(tu8)[1].rbsp
   let s = @hevc.parse_sps(tu8_sps)
   assert_eq(s.ptl.profile_idc, 3)
   assert_eq(s.chroma_format_idc, 1)
   assert_eq(s.bit_depth_luma, 8)
-  // Main Still Picture is the same toolset under another id, so it is in.
   @hevc.check_main_profile(s)
 }
 
@@ -26,41 +23,40 @@ fn refused(s : @hevc.SPS) -> (Int32, Int32, Int32)? {
 }
 
 ///|
-test "a picture outside Main is named, not dropped" {
+test "main 10 and range extensions are in; out-of-scope shapes are named" {
   let base = @hevc.parse_sps(@hevc.split_annex_b(tu8)[1].rbsp)
-  // Main 10.
-  assert_eq(
-    refused({ ..base, ptl: { ..base.ptl, profile_idc: 2, }, }),
-    Some((2, 1, 8)),
-  )
-  // Range extensions.
-  assert_eq(
-    refused({ ..base, ptl: { ..base.ptl, profile_idc: 4, }, }),
-    Some((4, 1, 8)),
-  )
-  // Main profile at 4:2:2.
+  assert_eq(refused({ ..base, ptl: { ..base.ptl, profile_idc: 1, }, }), None)
+  assert_eq(refused({ ..base, ptl: { ..base.ptl, profile_idc: 2, }, }), None)
+  assert_eq(refused({ ..base, ptl: { ..base.ptl, profile_idc: 4, }, }), None)
+  // Every depth from 8 to 16 is a supported 4:2:0 picture.
+  for d in 8..<=16 {
+    assert_eq(
+      refused({ ..base, bit_depth_luma: d, bit_depth_chroma: d, }),
+      None,
+    )
+  }
+  // Chroma formats other than 4:2:0, a separate colour plane, depths outside
+  // the 8..16 range and unknown profile ids are still refused by name.
   assert_eq(refused({ ..base, chroma_format_idc: 2, }), Some((3, 2, 8)))
-  // Main profile at ten bits.
-  assert_eq(refused({ ..base, bit_depth_luma: 10, }), Some((3, 1, 10)))
-  assert_eq(refused({ ..base, bit_depth_chroma: 12, }), Some((3, 1, 8)))
-  // A separate colour plane is 4:0:0 by another name.
+  assert_eq(refused({ ..base, bit_depth_luma: 17, }), Some((3, 1, 17)))
+  assert_eq(refused({ ..base, bit_depth_chroma: 7, }), Some((3, 1, 8)))
   assert_eq(refused({ ..base, separate_colour_plane: true, }), Some((3, 1, 8)))
+  assert_eq(
+    refused({ ..base, ptl: { ..base.ptl, profile_idc: 5, }, }),
+    Some((5, 1, 8)),
+  )
 }
 
 ///|
-test "parse_sps refuses a Main 10 stream on its own" {
+test "parse_sps keeps a Main 10 stream's depth" {
   // 10bit_128x128.h265's SPS, which the upstream test set uses to cover Main
-  // 10. Upstream decodes it; this port does not, and says why.
+  // 10. Upstream decodes it; so does this port.
   let sps = b"\x01\x02\x20\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x1e\xa0\x10\x20\x20\x4d\x96\xe9\x6f\x0b\x80\x40\x00\x00\xfa\x00\x00\x1d\x4c\x02"
-  let got = try {
-    ignore(@hevc.parse_sps(sps))
-    None
-  } catch {
-    @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
-      Some((profile_idc, chroma_format_idc, bit_depth_luma))
-    _ => None
-  }
-  assert_eq(got, Some((2, 1, 10)))
+  let parsed = @hevc.parse_sps(sps)
+  assert_eq(parsed.ptl.profile_idc, 2)
+  assert_eq(parsed.chroma_format_idc, 1)
+  assert_eq(parsed.bit_depth_luma, 10)
+  assert_eq(parsed.bit_depth_chroma, 10)
 }
 
 ///|

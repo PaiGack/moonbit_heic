@@ -24,6 +24,8 @@ pub let dc_luma_values : Array[Int32]
 
 pub fn encode(@color.Rgba8, options? : EncodeOptions) -> Bytes raise JpegError
 
+pub fn encode16(@color.Rgba16, options? : EncodeOptions) -> Bytes raise JpegError
+
 pub let eoi : Array[Int32]
 
 pub fn has_soi(Bytes) -> Bool

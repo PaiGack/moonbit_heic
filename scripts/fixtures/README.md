@@ -56,8 +56,9 @@ M2 解的是 HEVC 码流本身，输入是 `.h265` 而不是 `.heic`。三个验
 | `ctu64_128x128.h265` | 128x128、CTB 64、Main 8bit 4:2:0；PPS 开启 `sign_data_hiding`；IDR I + P 两片 |
 | `tu8.h265` | 16x16、CTB 16、Main 8bit 4:2:0；最大 TU 8x8；带 prefix SEI；仅 1 个 I 片 |
 
-三个都是 Main（8bit 4:2:0）。10bit 的 `10bit_128x128.h265` 不在集合里：
-`parse_sps` 以 `UnsupportedProfile(2, 1, 10)` 拒掉它，那是一条单测而不是固件。
+三个都是 Main（8bit 4:2:0）。10/12 bit 的整帧固件不放在这里：它们由
+`scripts/export_deep_golden_test.go` 从上游 Go 解码器导出到
+`scripts/deep_golden.json`，再生成 `hevc/decode/deep_golden.mbt`。
 
 这一层没有 JSON dump 要对拍——固件本身就是上游的字节，测试断言的是从这些
 字节解出来的字段值，值取自上游 `hevc/headers_test.go`、`nal_test.go`、

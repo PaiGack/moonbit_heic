@@ -9,11 +9,13 @@ import {
 }
 
 // Values
-pub fn alloc_frame(@hevc.SPS) -> Result[Yuv420p8, DecodeError]
+pub fn alloc_frame(@hevc.SPS) -> Result[Yuv420p, DecodeError]
 
 pub fn ctu_frame_input(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader, Bytes) -> Result[CtuFrameInput, UnsupportedCtuTool]
 
-pub fn decode_i_frame(@hevc.SPS, @hevc.PPS, @hevc.AccessUnit) -> Result[Yuv420p8, DecodeError]
+pub fn decode_i_frame(@hevc.SPS, @hevc.PPS, @hevc.AccessUnit) -> Result[Yuv420p, DecodeError]
+
+pub let deep_frame_cases : Array[DeepFrameCase]
 
 pub let frame2_case_0 : Frame2Case
 
@@ -47,7 +49,7 @@ pub let frame2_cases : Array[Frame2Case]
 
 pub fn geometry_params(@hevc.SPS, @hevc.SliceHeader) -> GeometryParams
 
-pub fn loop_filter_params(@hevc.SliceHeader) -> LoopFilterParams
+pub fn loop_filter_params(@hevc.SliceHeader, bit_depth? : Int32) -> LoopFilterParams
 
 pub fn recon_params(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader) -> ReconParams
 
@@ -71,6 +73,16 @@ pub(all) enum DecodeError {
   UnsupportedProfile
   NotISlice
   NotImplemented
+}
+
+pub(all) struct DeepFrameCase {
+  name : String
+  stream : Bytes
+  yuv : Bytes
+  width : Int32
+  height : Int32
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
 }
 
 pub(all) struct Frame2Case {
@@ -148,14 +160,18 @@ pub(all) enum UnsupportedCtuTool {
   Wpp
 }
 
-pub(all) struct Yuv420p8 {
+#alias(Yuv420p8)
+pub(all) struct Yuv420p {
   y : FixedArray[Byte]
   u : FixedArray[Byte]
   v : FixedArray[Byte]
   width : Int64
   height : Int64
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
 }
-pub fn Yuv420p8::total_samples(Self) -> Int64
+pub fn Yuv420p::bytes_per_sample(Self) -> Int32
+pub fn Yuv420p::total_samples(Self) -> Int64
 
 // Type aliases
 

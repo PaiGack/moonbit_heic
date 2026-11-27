@@ -219,8 +219,10 @@ pub fn decode_sao(
   scale_chroma : Int32,
   sao_luma : Bool,
   sao_chroma : Bool,
+  bit_depth_chroma~ : Int32 = 8,
 ) -> Result[Array[SaoParams], SyntaxError] {
   let c_max = sao_offset_cmax(bit_depth)
+  let c_max_c = sao_offset_cmax(bit_depth_chroma)
   guard scale_luma >= 0 && scale_luma < 31 else { Err(InvalidParam) }
   guard scale_chroma >= 0 && scale_chroma < 31 else { Err(InvalidParam) }
   let sao_type : Array[Int32] = [0, 0, 0]
@@ -255,11 +257,13 @@ pub fn decode_sao(
       out.push({ type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, })
       continue
     }
-    // Four unary sao_offset_abs magnitudes, each capped at cMax.
+    // Four unary sao_offset_abs magnitudes, each capped at the component's
+    // cMax: 7.4.9.3 uses BitDepthC for Cb/Cr, not BitDepthY.
+    let max_for_component = if c_idx == 0 { c_max } else { c_max_c }
     let off_abs : Array[Int32] = []
     for _ in 0..<4 {
       let mut v = 0
-      while v < c_max && c.decode_bypass() != 0 {
+      while v < max_for_component && c.decode_bypass() != 0 {
         v += 1
       }
       off_abs.push(v)

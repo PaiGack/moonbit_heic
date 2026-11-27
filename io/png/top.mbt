@@ -118,42 +118,40 @@ fn filter_sub(data : BytesView, width : Int64, bpp : Int64) -> Bytes {
 }
 
 ///|
-/// Build the scanline stream for an RGBA picture at the requested bit depth.
-/// PNG 16-bit samples are big-endian; `Rgba8::to_rgba16` produces that order.
+/// Build the scanline stream for a raw RGBA buffer. PNG 16-bit samples are
+/// big-endian: an 8-bit source is widened by byte replication, while a deep
+/// source passes its real 16-bit samples straight through.
 fn scanlines(
-  image : @color.Rgba8,
-  options : EncodeOptions,
+  data : Bytes,
+  width : Int64,
+  height : Int64,
+  bpp : Int64,
 ) -> Bytes raise PngError {
-  let bpp : Int64 = if options.bit_depth == 16 { 8L } else { 4L }
-  let raw = if options.bit_depth == 16 {
-    image.to_rgba16() catch {
-      _ => raise InvalidImage
-    }
-  } else {
-    image.data
-  }
-  let expected = image.width * image.height * bpp
-  if raw.length().to_int64() < expected {
+  let expected = width * height * bpp
+  if expected <= 0L ||
+    expected > 2147483647L ||
+    data.length().to_int64() < expected {
     raise InvalidImage
   }
-  filter_sub(raw[:expected.to_int()], image.width, bpp)
+  filter_sub(data[:expected.to_int()], width, bpp)
 }
 
 ///|
-/// Encode an RGBA picture to PNG.
-///
 /// Layout: signature, IHDR, optional iCCP, IDAT, IEND. Colour type 6 (RGBA)
 /// with bit depth 8 or 16. `iCCP` stores the profile name plus a zero byte
 /// and the zlib-compressed profile, exactly as PNG 1.2 §11.3.3.3 specifies.
-pub fn encode(
-  image : @color.Rgba8,
-  options~ : EncodeOptions = EncodeOptions::default(),
+fn encode_raw(
+  width : Int64,
+  height : Int64,
+  bit_depth : Int32,
+  data : Bytes,
+  options : EncodeOptions,
 ) -> Bytes raise PngError {
-  if image.width <= 0L ||
-    image.height <= 0L ||
-    image.width > 1L << 20 ||
-    image.height > 1L << 20 ||
-    (options.bit_depth != 8 && options.bit_depth != 16) {
+  if width <= 0L ||
+    height <= 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 ||
+    (bit_depth != 8 && bit_depth != 16) {
     raise InvalidImage
   }
   let level = options.compression_level.clamp(min=0, max=9)
@@ -162,15 +160,15 @@ pub fn encode(
     out.push(b)
   }
   let ihdr = FixedArray::make(13, b'\x00')
-  let w : UInt32 = image.width.to_int().reinterpret_as_uint()
-  let h : UInt32 = image.height.to_int().reinterpret_as_uint()
+  let w : UInt32 = width.to_int().reinterpret_as_uint()
+  let h : UInt32 = height.to_int().reinterpret_as_uint()
   let iw = u32be(w)
   let ih = u32be(h)
   for i in 0..<4 {
     ihdr[i] = iw[i]
     ihdr[4 + i] = ih[i]
   }
-  ihdr[8] = options.bit_depth.to_byte()
+  ihdr[8] = bit_depth.to_byte()
   ihdr[9] = b'\x06' // colour type 6: RGBA
   ihdr[10] = b'\x00' // compression: DEFLATE
   ihdr[11] = b'\x00' // filter: adaptive (we emit Sub)
@@ -193,7 +191,8 @@ pub fn encode(
       }
     }
   }
-  let raw = scanlines(image, options)
+  let bpp : Int64 = if bit_depth == 16 { 8L } else { 4L }
+  let raw = scanlines(data, width, height, bpp)
   let idat = @zlib.compress(raw, strategy=@flate.Standard(level~))
   for b in chunk(b"IDAT", idat) {
     out.push(b)
@@ -202,4 +201,35 @@ pub fn encode(
     out.push(b)
   }
   Bytes::from_array(out)
+}
+
+///|
+/// Encode an 8-bit RGBA picture to PNG. `bit_depth: 16` widens every byte
+/// into two identical bytes, preserving the picture's values.
+pub fn encode(
+  image : @color.Rgba8,
+  options~ : EncodeOptions = EncodeOptions::default(),
+) -> Bytes raise PngError {
+  if options.bit_depth != 8 && options.bit_depth != 16 {
+    raise InvalidImage
+  }
+  let data = if options.bit_depth == 16 {
+    image.to_rgba16() catch {
+      _ => raise InvalidImage
+    }
+  } else {
+    image.data
+  }
+  encode_raw(image.width, image.height, options.bit_depth, data, options)
+}
+
+///|
+/// Encode a real 16-bit RGBA picture. This is the path every 9..16-bit HEVC
+/// source takes: the samples are the decoder's own, scaled to 16 bits, and
+/// the IHDR declares colour type 6 at 16 bits per channel.
+pub fn encode16(
+  image : @color.Rgba16,
+  options~ : EncodeOptions = EncodeOptions::default(),
+) -> Bytes raise PngError {
+  encode_raw(image.width, image.height, 16, image.data, options)
 }

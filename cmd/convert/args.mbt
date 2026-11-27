@@ -56,6 +56,7 @@ pub struct Options {
   format : Format
   quality : Int32
   bit16 : Bool
+  bit8 : Bool
   jobs : Int32
   help : Bool
 }
@@ -68,6 +69,7 @@ pub fn Options::default() -> Options {
     format: Png,
     quality: 85,
     bit16: false,
+    bit8: false,
     jobs: 4,
     help: false,
   }
@@ -77,12 +79,13 @@ pub fn Options::default() -> Options {
 /// The `heic2png` usage line, kept here so the parser and the printer never
 /// disagree about which flags exist.
 pub fn usage() -> String {
-  "usage: heic2png [-f png|jpg|jpeg] [-q 1-100] [-o out] [-j N] [--16bit] <input|dir>...\n" +
+  "usage: heic2png [-f png|jpg|jpeg] [-q 1-100] [-o out] [-j N] [--16bit|--8bit] <input|dir>...\n" +
   "  -f, --format   output format (default png; jpg/jpeg implies .jpg)\n" +
   "  -q, --quality  JPEG quality 1..100 (default 85)\n" +
   "  -o, --output   output path for a single file input\n" +
   "  -j, --jobs     directory batch concurrency (default 4)\n" +
-  "  --16bit        write a 16-bit PNG container\n" +
+  "  --16bit        write a 16-bit PNG container (8-bit sources are widened)\n" +
+  "  --8bit         down-convert a deep source to 8 bits (PNG/JPEG)\n" +
   "  --             treat the rest as positional inputs\n" +
   "  --help, -h     print this help\n" +
   "exit: 0 ok / 1 input unreadable / 2 unsupported profile / 3 decode failed\n"
@@ -129,6 +132,7 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
   let mut format = Png
   let mut quality = 85
   let mut bit16 = false
+  let mut bit8 = false
   let mut jobs = 4
   let mut literal = false
   let mut i = 0
@@ -149,6 +153,8 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
     }
     if arg == "--16bit" {
       bit16 = true
+    } else if arg == "--8bit" {
+      bit8 = true
     } else if arg == "-f" || arg == "--format" {
       i += 1
       if i >= args.length() {
@@ -189,6 +195,9 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
     }
     i += 1
   }
+  if bit16 && bit8 {
+    return Err("--16bit and --8bit are mutually exclusive")
+  }
   if inputs.length() == 0 {
     return Ok({ ..opts, help: true, })
   }
@@ -207,6 +216,7 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
       format,
       quality,
       bit16,
+      bit8,
       jobs,
       help: false,
     })
@@ -214,7 +224,7 @@ pub fn parse_args(args : Array[String]) -> Result[Options, String] {
   if output is Some(_) && paths.length() > 1 {
     return Err("-o is only valid with a single input")
   }
-  Ok({ inputs: paths, output, format, quality, bit16, jobs, help: false, })
+  Ok({ inputs: paths, output, format, quality, bit16, bit8, jobs, help: false, })
 }
 
 ///|

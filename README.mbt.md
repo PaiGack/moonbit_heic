@@ -12,15 +12,15 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 
 | 能力 | 上游 `gen2brain/h265` | 本仓库 |
 |---|---|---|
-| 解码位深 | 8–16 bit | 8 bit |
+| 解码位深 | 8–16 bit | 8–16 bit（>8 bit 输出真 16-bit PNG；SPS range extension 的 extended precision 仍不支持） |
 | 色度格式 | 4:2:0 / 4:2:2 / 4:4:4 / monochrome | 4:2:0 |
-| Profile | Main / Main10 / RExt 等 | Main / Main Still Picture（`profile_idc` 1 / 3） |
+| Profile | Main / Main10 / RExt 等 | Main / Main10 / Main Still Picture / RExt（`profile_idc` 1–4），4:2:0 工具集 |
 | 帧类型 | I / P / B，运动补偿、DPB | 仅 I 帧 |
 | 并行特性 | tiles / WPP / dependent slice | 单 slice、单 tile、无 WPP |
 | HEVC 工具 | PCM / lossless / scaling list / 大部分 range extensions | deblock / SAO / PCM / scaling list / transform skip / transquant bypass |
 | 编码 | 8–12 bit intra 编码、HEIC 编码 | 无编码器 |
 | SIMD | amd64 AVX2/AVX-512、arm64 NEON、riscv64 RVV | 无，单线程；`-j` 只并行多个文件 |
-| HEIC 容器 | alpha / grid / clap / irot / imir / colr / Exif / XMP / 图像序列 / 缩略图 | alpha / clap / irot / imir / colr / 缩略图；grid、10bit、图像序列明确拒绝 |
+| HEIC 容器 | alpha / grid / clap / irot / imir / colr / Exif / XMP / 图像序列 / 缩略图 | alpha / clap / irot / imir / colr / 缩略图；grid、图像序列明确拒绝 |
 
 带 `auxC` alpha 的图 PNG 输出真 RGBA；JPEG 会把 RGBA 按 alpha 合成到白底，
 输出本身不含 alpha 通道。畸形码流与不支持的声明一律报错，不产出似是而非的像素。
@@ -30,22 +30,26 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 ```bash
 moon run cmd/heic2png -- photo.heic                    # 默认 8-bit PNG
 moon run cmd/heic2png -- -f jpg -q 90 photo.heic out.jpg
-moon run cmd/heic2png -- --16bit photo.heic            # 16-bit PNG 容器
+moon run cmd/heic2png -- --16bit photo.heic            # 8bit 源扩成 16-bit PNG 容器
+moon run cmd/heic2png -- --8bit deep10.heic out.png    # 深位深源降为 8-bit PNG/JPEG
 moon run cmd/heic2png -- -j 4 photos/                  # 目录批量
 moon run cmd/heicinfo -- photo.heic                    # 容器元信息
 ```
 
 退出码：**0** 成功 / **1** 输入或命令行错误 / **2** 不支持的 profile 或容器声明 /
 **3** 解码失败。`-f/--format` 只接受 `png|jpg|jpeg`，`-q/--quality` 为 `1..100`。
+9–16 bit 源默认直接写 16-bit PNG；`--8bit` 才降采样，`--16bit` 只把 8 bit 源
+扩成 16-bit 容器（两者互斥）。JPEG 始终是 baseline 8 bit。
 
 ## 验收数据
 
 数据来自仓库内报告，不是估算：
 
-- `moon test`：252 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
+- `moon test`：259 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
 - 逐层对拍上游 Go 真值：CABAC 8400 个 bin、recon 222000 个值、residual 122488 个值、
   loopfilter 126834 个值、syntax 1739 个值、geometry 14759 个值零差异；
-  14 帧端到端固件含 4032×3024 大图。
+  14 帧端到端固件含 4032×3024 大图。另有 10-bit 一致性码流与 12-bit 上游编码码流
+  两帧整帧 YUV 逐样本对齐上游 Go（`scripts/deep_golden.json`）。
 - `scripts/e2e/REPORT.md`：5 张固件对独立 JS 参考的 PSNR，4 张 `inf` dB（逐字节相等），
   `qp_small.h265` 为 **47.26 dB**，均高于 45 dB 验收线。
 - 四后端完整 `convert()`（容器 → 解码 → PNG）墙钟，64×64 I 帧，debug 构建：
@@ -67,7 +71,8 @@ CI 只跑 `scripts/e2e/run.mjs --smoke`（16×16 单后端），性能数值随�
 - `hevc/`：HEVC 码流处理。从 NAL 单元、参数集和片头解析，到 CABAC 熵解码、变换/量化、帧内预测、去块与 SAO，最终输出解码后的 YUV 帧。
   - `hevc/bitreader/`、`hevc/headers/`：早期的占位包；实际解析入口在 `hevc/getbits.mbt` 和 `hevc/sps.mbt`。
   - `hevc/cabac/`、`hevc/dsp/`、`hevc/recon/`、`hevc/residual/`、`hevc/loopfilter/`、`hevc/syntax/`、`hevc/geometry/`、`hevc/reconstruct/`、`hevc/ctu/`：CABAC、变换、预测、残差、滤波及 CTU 级语法等解码阶段，各自可独立测试。
-  - `hevc/decode/`：整帧 I 帧解码入口 `decode_i_frame`。
+  - `hevc/decode/`：整帧 I 帧解码入口 `decode_i_frame`；8 bit plane 每样本一字节，
+    9–16 bit 每样本两大端字节（与 PNG 16-bit 通道同布局），尺寸从 Int64 一路算到分配点。
 - `color/`、`image/`：YUV→RGB 转换、色域与 transfer 处理、alpha 合成，以及 `irot`/`imir`/`clap` 等图像变换的渲染编排。
 - `io/png/`、`io/jpeg/`：纯 MoonBit 编写的 PNG / JPEG 编码器。
 - `cmd/`：命令行工具。`heic2png` 是完整转换命令，`heicinfo` 用于查看容器信息，`convert` / `cli` 拆分转换逻辑与文件 IO、批量并发，`bench` 用于各后端性能测量。

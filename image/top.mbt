@@ -1,6 +1,8 @@
 // MIAF 7.3.6.7 transformations: irot, imir and the clean aperture. These run
 // on the RGBA picture after colour conversion, in the order the specification
-// mandates: crop first, then rotate, then mirror.
+// mandates: crop first, then rotate, then mirror. The same pixel-moving code
+// drives 8-bit (4 bytes/pixel) and 16-bit (8 bytes/pixel) pictures: only the
+// stride differs.
 
 ///|
 /// Why a transformation cannot be applied.
@@ -30,151 +32,238 @@ pub(all) struct Crop {
 }
 
 ///|
+/// The pixel buffer a transform actually moves. `bpp` is 4 for Rgba8 and 8
+/// for Rgba16; every offset below is computed in 64 bits and narrowed once.
+fn crop_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+  rect : Crop,
+) -> (Bytes, Int64, Int64) raise TransformError {
+  if rect.x < 0L ||
+    rect.y < 0L ||
+    rect.width <= 0L ||
+    rect.height <= 0L ||
+    rect.x + rect.width > w ||
+    rect.y + rect.height > h {
+    raise InvalidCrop
+  }
+  let out_size = rect.width * rect.height * bpp
+  if out_size > 2147483647L {
+    raise InvalidGeometry
+  }
+  let out = FixedArray::make(out_size.to_int(), b'\x00')
+  for y in 0..<rect.height.to_int() {
+    let src = ((rect.y + y.to_int64()) * w + rect.x) * bpp
+    let dst = y.to_int64() * rect.width * bpp
+    for i in 0..<(rect.width * bpp).to_int() {
+      out[dst.to_int() + i] = data[src.to_int() + i]
+    }
+  }
+  (Bytes::from_array(out), rect.width, rect.height)
+}
+
+///|
 /// Crop an RGBA picture. The rectangle is checked against the stored picture,
 /// so a malformed `clap` is reported rather than reading outside the buffer.
 pub fn crop(
   image : @color.Rgba8,
   rect : Crop,
 ) -> @color.Rgba8 raise TransformError {
-  if rect.x < 0L ||
-    rect.y < 0L ||
-    rect.width <= 0L ||
-    rect.height <= 0L ||
-    rect.x + rect.width > image.width ||
-    rect.y + rect.height > image.height {
-    raise InvalidCrop
-  }
-  let out_size = rect.width * rect.height * 4L
-  let out = FixedArray::make(out_size.to_int(), b'\x00')
-  for y in 0..<rect.height.to_int() {
-    let src = ((rect.y + y.to_int64()) * image.width + rect.x) * 4L
-    let dst = y.to_int64() * rect.width * 4L
-    for i in 0..<(rect.width * 4L).to_int() {
-      out[dst.to_int() + i] = image.data[src.to_int() + i]
+  let (data, w, h) = crop_pixels(
+    image.data,
+    image.width,
+    image.height,
+    4L,
+    rect,
+  )
+  { width: w, height: h, data, }
+}
+
+///|
+/// Crop a 16-bit RGBA picture.
+pub fn crop16(
+  image : @color.Rgba16,
+  rect : Crop,
+) -> @color.Rgba16 raise TransformError {
+  let (data, w, h) = crop_pixels(
+    image.data,
+    image.width,
+    image.height,
+    8L,
+    rect,
+  )
+  { width: w, height: h, data, }
+}
+
+///|
+/// Anticlockwise 90: output is (h, w), out(x, y) = in(y, h-1-x).
+fn rotate90_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> (Bytes, Int64, Int64) {
+  let out = FixedArray::make(data.length(), b'\x00')
+  for oy in 0..<w.to_int() {
+    for ox in 0..<h.to_int() {
+      let sx = oy.to_int64()
+      let sy = h - 1L - ox.to_int64()
+      let s = (sy * w + sx) * bpp
+      let d = (oy.to_int64() * h + ox.to_int64()) * bpp
+      for c in 0..<bpp.to_int() {
+        out[d.to_int() + c] = data[s.to_int() + c]
+      }
     }
   }
-  { width: rect.width, height: rect.height, data: Bytes::from_array(out), }
+  (Bytes::from_array(out), h, w)
+}
+
+///|
+fn rotate180_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> (Bytes, Int64, Int64) {
+  let out = FixedArray::make(data.length(), b'\x00')
+  for y in 0..<h.to_int() {
+    for x in 0..<w.to_int() {
+      let s = (y.to_int64() * w + x.to_int64()) * bpp
+      let d = ((h - 1L - y.to_int64()) * w + w - 1L - x.to_int64()) * bpp
+      for c in 0..<bpp.to_int() {
+        out[d.to_int() + c] = data[s.to_int() + c]
+      }
+    }
+  }
+  (Bytes::from_array(out), w, h)
+}
+
+///|
+/// Clockwise 90: output is (h, w), out(x, y) = in(w-1-y, x).
+fn rotate270_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> (Bytes, Int64, Int64) {
+  let out = FixedArray::make(data.length(), b'\x00')
+  for oy in 0..<w.to_int() {
+    for ox in 0..<h.to_int() {
+      let sx = w - 1L - oy.to_int64()
+      let sy = ox.to_int64()
+      let s = (sy * w + sx) * bpp
+      let d = (oy.to_int64() * h + ox.to_int64()) * bpp
+      for c in 0..<bpp.to_int() {
+        out[d.to_int() + c] = data[s.to_int() + c]
+      }
+    }
+  }
+  (Bytes::from_array(out), h, w)
+}
+
+///|
+/// Mirror about the vertical axis: flip x (left <-> right).
+fn mirror_vertical_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> Bytes {
+  let out = FixedArray::make(data.length(), b'\x00')
+  for y in 0..<h.to_int() {
+    for x in 0..<w.to_int() {
+      let s = (y.to_int64() * w + x.to_int64()) * bpp
+      let d = (y.to_int64() * w + w - 1L - x.to_int64()) * bpp
+      for c in 0..<bpp.to_int() {
+        out[d.to_int() + c] = data[s.to_int() + c]
+      }
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+/// Mirror about the horizontal axis: flip y (top <-> bottom).
+fn mirror_horizontal_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> Bytes {
+  let out = FixedArray::make(data.length(), b'\x00')
+  for y in 0..<h.to_int() {
+    for x in 0..<w.to_int() {
+      let s = (y.to_int64() * w + x.to_int64()) * bpp
+      let d = ((h - 1L - y.to_int64()) * w + x.to_int64()) * bpp
+      for c in 0..<bpp.to_int() {
+        out[d.to_int() + c] = data[s.to_int() + c]
+      }
+    }
+  }
+  Bytes::from_array(out)
 }
 
 ///|
 /// Apply `irot` (0/1/2/3 quarter turns anticlockwise) then `imir` (0 =
-/// vertical-axis mirror, 1 = horizontal-axis mirror). The order is MIAF
-/// 7.3.6.7: rotation first, mirror second.
-pub fn orient(
-  image : @color.Rgba8,
+/// vertical-axis mirror, 1 = horizontal-axis mirror) to a raw pixel buffer.
+/// MIAF 7.3.6.7 puts rotation first, mirror second.
+fn orient_pixels(
+  data : Bytes,
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
   orientation : Orientation,
-) -> @color.Rgba8 raise TransformError {
-  let turned = match orientation.angle % 4 {
-    0 => image
-    1 => rotate90(image)
-    2 => rotate180(image)
-    3 => rotate270(image)
+) -> (Bytes, Int64, Int64) raise TransformError {
+  let (turned, tw, th) = match orientation.angle % 4 {
+    0 => (data, w, h)
+    1 => rotate90_pixels(data, w, h, bpp)
+    2 => rotate180_pixels(data, w, h, bpp)
+    3 => rotate270_pixels(data, w, h, bpp)
     _ => raise InvalidGeometry
   }
   match orientation.mirror {
-    None => turned
+    None => (turned, tw, th)
     Some(axis) =>
       match axis {
-        0 => mirror_vertical(turned)
-        1 => mirror_horizontal(turned)
+        0 => (mirror_vertical_pixels(turned, tw, th, bpp), tw, th)
+        1 => (mirror_horizontal_pixels(turned, tw, th, bpp), tw, th)
         _ => raise InvalidGeometry
       }
   }
 }
 
 ///|
-fn rotate90(image : @color.Rgba8) -> @color.Rgba8 {
-  // Anticlockwise 90: output is (h, w). out(x, y) = in(y, h-1-x).
-  let out = FixedArray::make(image.data.length(), b'\x00')
-  for oy in 0..<image.width.to_int() {
-    for ox in 0..<image.height.to_int() {
-      let sx = oy.to_int64()
-      let sy = image.height - 1L - ox.to_int64()
-      let s = (sy * image.width + sx) * 4L
-      let d = (oy.to_int64() * image.height + ox.to_int64()) * 4L
-      for c in 0..<4 {
-        out[d.to_int() + c] = image.data[s.to_int() + c]
-      }
-    }
-  }
-  { width: image.height, height: image.width, data: Bytes::from_array(out), }
+/// Apply `irot` then `imir` to an 8-bit RGBA picture.
+pub fn orient(
+  image : @color.Rgba8,
+  orientation : Orientation,
+) -> @color.Rgba8 raise TransformError {
+  let (data, w, h) = orient_pixels(
+    image.data,
+    image.width,
+    image.height,
+    4L,
+    orientation,
+  )
+  { width: w, height: h, data, }
 }
 
 ///|
-
-///|
-fn rotate180(image : @color.Rgba8) -> @color.Rgba8 {
-  let out = FixedArray::make(image.data.length(), b'\x00')
-  for y in 0..<image.height.to_int() {
-    for x in 0..<image.width.to_int() {
-      let s = (y.to_int64() * image.width + x.to_int64()) * 4L
-      let d = (
-          (image.height - 1L - y.to_int64()) * image.width +
-          image.width -
-          1L -
-          x.to_int64()
-        ) *
-        4L
-      for c in 0..<4 {
-        out[d.to_int() + c] = image.data[s.to_int() + c]
-      }
-    }
-  }
-  { width: image.width, height: image.height, data: Bytes::from_array(out), }
-}
-
-///|
-fn rotate270(image : @color.Rgba8) -> @color.Rgba8 {
-  // Clockwise 90: output is (h, w). out(x, y) = in(w-1-y, x).
-  let out = FixedArray::make(image.data.length(), b'\x00')
-  for oy in 0..<image.width.to_int() {
-    for ox in 0..<image.height.to_int() {
-      let sx = image.width - 1L - oy.to_int64()
-      let sy = ox.to_int64()
-      let s = (sy * image.width + sx) * 4L
-      let d = (oy.to_int64() * image.height + ox.to_int64()) * 4L
-      for c in 0..<4 {
-        out[d.to_int() + c] = image.data[s.to_int() + c]
-      }
-    }
-  }
-  { width: image.height, height: image.width, data: Bytes::from_array(out), }
-}
-
-///|
-
-///|
-fn mirror_vertical(image : @color.Rgba8) -> @color.Rgba8 {
-  // Mirror about the vertical axis: flip x (left <-> right).
-  let out = FixedArray::make(image.data.length(), b'\x00')
-  for y in 0..<image.height.to_int() {
-    for x in 0..<image.width.to_int() {
-      let s = (y.to_int64() * image.width + x.to_int64()) * 4L
-      let d = (y.to_int64() * image.width + image.width - 1L - x.to_int64()) *
-        4L
-      for c in 0..<4 {
-        out[d.to_int() + c] = image.data[s.to_int() + c]
-      }
-    }
-  }
-  { width: image.width, height: image.height, data: Bytes::from_array(out), }
-}
-
-///|
-fn mirror_horizontal(image : @color.Rgba8) -> @color.Rgba8 {
-  // Mirror about the horizontal axis: flip y (top <-> bottom).
-  let out = FixedArray::make(image.data.length(), b'\x00')
-  for y in 0..<image.height.to_int() {
-    for x in 0..<image.width.to_int() {
-      let s = (y.to_int64() * image.width + x.to_int64()) * 4L
-      let d = ((image.height - 1L - y.to_int64()) * image.width + x.to_int64()) *
-        4L
-      for c in 0..<4 {
-        out[d.to_int() + c] = image.data[s.to_int() + c]
-      }
-    }
-  }
-  { width: image.width, height: image.height, data: Bytes::from_array(out), }
+/// Apply `irot` then `imir` to a 16-bit RGBA picture.
+pub fn orient16(
+  image : @color.Rgba16,
+  orientation : Orientation,
+) -> @color.Rgba16 raise TransformError {
+  let (data, w, h) = orient_pixels(
+    image.data,
+    image.width,
+    image.height,
+    8L,
+    orientation,
+  )
+  { width: w, height: h, data, }
 }
 
 ///|
@@ -186,6 +275,20 @@ pub fn rgba8(
   data : Bytes,
 ) -> @color.Rgba8 raise TransformError {
   let expected = width * height * 4L
+  if width <= 0L || height <= 0L || data.length().to_int64() < expected {
+    raise InvalidGeometry
+  }
+  { width, height, data, }
+}
+
+///|
+/// Build an `Rgba16` from raw big-endian RGBA bytes.
+pub fn rgba16(
+  width : Int64,
+  height : Int64,
+  data : Bytes,
+) -> @color.Rgba16 raise TransformError {
+  let expected = width * height * 8L
   if width <= 0L || height <= 0L || data.length().to_int64() < expected {
     raise InvalidGeometry
   }
@@ -215,6 +318,25 @@ pub(all) struct RenderInput {
 }
 
 ///|
+/// The 8..16-bit counterpart of `RenderInput`. The three planes and alpha
+/// carry big-endian 16-bit samples whenever the source is deeper than 8 bits.
+pub(all) struct RenderInput16 {
+  y : Bytes
+  u : Bytes
+  v : Bytes
+  width : Int64
+  height : Int64
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
+  color : @color.ColorDescription
+  orientation : Orientation
+  crop_rect : Crop?
+  alpha : Bytes?
+  alpha_depth : Int32
+  icc : Bytes?
+}
+
+///|
 /// Render a decoded item to an RGBA picture, applying the transformations in
 /// MIAF 7.3.6.7 order: clean aperture, colour conversion, alpha, then the
 /// rotation/mirror pair.
@@ -236,6 +358,30 @@ pub fn render(input : RenderInput) -> @color.Rgba8 raise Error {
     Some(a) => img = @color.apply_alpha(img, a)
   }
   orient(img, input.orientation)
+}
+
+///|
+/// Render a deep decoded item to a 16-bit RGBA picture.
+pub fn render16(input : RenderInput16) -> @color.Rgba16 raise Error {
+  let mut img = @color.yuv420p_to_rgba16(
+    input.color,
+    input.y,
+    input.u,
+    input.v,
+    input.width,
+    input.height,
+    input.bit_depth_luma,
+    input.bit_depth_chroma,
+  )
+  match input.crop_rect {
+    None => ()
+    Some(rect) => img = crop16(img, rect)
+  }
+  match input.alpha {
+    None => ()
+    Some(a) => img = @color.apply_alpha16(img, a, input.alpha_depth)
+  }
+  orient16(img, input.orientation)
 }
 
 ///|

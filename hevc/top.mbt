@@ -7,8 +7,8 @@ pub suberror Invalid
 pub suberror Unsupported
 
 ///|
-/// Error of a bitstream outside the one profile this port decodes: Main,
-/// eight bits, 4:2:0.
+/// Error of a bitstream outside the profiles this port decodes: Main,
+/// Main 10, Main Still Picture and Range Extensions in 4:2:0, 8..16 bit.
 ///
 /// Separate from `Unsupported` because the two say different things to a
 /// caller. `Unsupported` is a feature this port has not written yet;
@@ -26,21 +26,31 @@ pub suberror UnsupportedProfile {
 }
 
 ///|
-/// The profile the decoder accepts and nothing else: Main (A.3.2), which is
-/// eight-bit 4:2:0. Main Still Picture is the same toolset under another id,
-/// so a still coded as one decodes the same way.
+/// The profiles whose 4:2:0 toolset this port decodes: Main (A.3.2), Main 10,
+/// Main Still Picture (the same toolset under another id) and Range Extensions.
+/// The gate is capability-based as upstream is: profile ids name a toolset,
+/// while the sample depth is checked separately below.
 let profile_main : Int32 = 1
+
+///|
+let profile_main_10 : Int32 = 2
 
 ///|
 let profile_main_still : Int32 = 3
 
 ///|
-/// Whether a sequence parameter set stays inside the one profile this port
-/// decodes. A caller that wants to know before parsing a whole picture asks
-/// this; `parse_sps` runs it itself and answers with `UnsupportedProfile`.
+let profile_range_extensions : Int32 = 4
+
+///|
+/// Whether a sequence parameter set stays inside the 4:2:0, 8..16-bit subset
+/// this port decodes. A caller that wants to know before parsing a whole
+/// picture asks this; `parse_sps` runs it itself and answers with
+/// `UnsupportedProfile`.
 pub fn check_main_profile(sps : SPS) -> Unit raise Error {
   if sps.ptl.profile_idc != profile_main &&
-    sps.ptl.profile_idc != profile_main_still {
+    sps.ptl.profile_idc != profile_main_10 &&
+    sps.ptl.profile_idc != profile_main_still &&
+    sps.ptl.profile_idc != profile_range_extensions {
     raise UnsupportedProfile(
       profile_idc=sps.ptl.profile_idc,
       chroma_format_idc=sps.chroma_format_idc,
@@ -54,8 +64,8 @@ pub fn check_main_profile(sps : SPS) -> Unit raise Error {
       bit_depth_luma=sps.bit_depth_luma,
     )
   }
-  // Main still allows a separate colour plane, but 4:0:0 is the only format
-  // it applies to, and that has already been refused above.
+  // Range Extensions allow a separate colour plane, but 4:0:0 is the only
+  // format it applies to, and that has already been refused above.
   if sps.separate_colour_plane {
     raise UnsupportedProfile(
       profile_idc=sps.ptl.profile_idc,
@@ -63,7 +73,12 @@ pub fn check_main_profile(sps : SPS) -> Unit raise Error {
       bit_depth_luma=sps.bit_depth_luma,
     )
   }
-  if sps.bit_depth_luma != 8 || sps.bit_depth_chroma != 8 {
+  // 7.4.3.2 allows 8..16 bits; parse_sps has already rejected anything past
+  // 16, so a bad depth here only arrives through a hand-edited SPS value.
+  if sps.bit_depth_luma < 8 ||
+    sps.bit_depth_luma > 16 ||
+    sps.bit_depth_chroma < 8 ||
+    sps.bit_depth_chroma > 16 {
     raise UnsupportedProfile(
       profile_idc=sps.ptl.profile_idc,
       chroma_format_idc=sps.chroma_format_idc,

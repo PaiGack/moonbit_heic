@@ -8,10 +8,10 @@ pub(all) enum ConvertError {
   /// The file does not exist / could not be read / could not be written, or
   /// the command line was unusable. Exit 1.
   Input(String)
-  /// The container or bitstream is a profile this port never decodes: 10-bit,
+  /// The container or bitstream is a profile this port never decodes:
   /// 4:2:2 / 4:4:4, P/B frames, grid, multi-slice, WPP/tiles. Exit 2.
   Unsupported(String)
-  /// A Main 8-bit 4:2:0 I frame that malformed or could not be decoded, or
+  /// A 4:2:0, 8..16-bit I frame that malformed or could not be decoded, or
   /// the colour / encoder stage failed. Exit 3.
   Decode(String)
 }
@@ -34,8 +34,9 @@ pub fn ConvertError::exit_code(self : ConvertError) -> Int32 {
 
 ///|
 /// The whole pipeline: container → access unit → YUV → RGBA → encoded file.
-/// `opts.format` decides the encoder; a 16-bit request is ignored for JPEG,
-/// which is 8-bit by definition.
+/// A 9..16-bit source keeps its samples in a 16-bit PNG; `--8bit` converts
+/// them down for either encoder. For an 8-bit source `--16bit` widens the
+/// bytes into a 16-bit PNG container, as before. JPEG is baseline 8-bit.
 pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   let file = match @heif.parse(data) {
     Ok(f) => f
@@ -56,20 +57,27 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
     Some(c) => c
   }
   // The container's decoder configuration record declares the profile up
-  // front. A Main 10 / 4:2:2 / deep picture is out of scope regardless of
-  // what the SPS later says, so refuse it before touching the bitstream.
-  if cfg.profile_idc != 1 && cfg.profile_idc != 3 {
+  // front. Main / Main 10 / Main Still / RExt all name the same 4:2:0 toolset
+  // this port implements; the depths are checked next, and the SPS remains
+  // the authority for what the picture actually is.
+  if cfg.profile_idc != 1 &&
+    cfg.profile_idc != 2 &&
+    cfg.profile_idc != 3 &&
+    cfg.profile_idc != 4 {
     return Err(
       Unsupported(
-        "HEVC profile_idc \{cfg.profile_idc} (Main / Main Still Picture only)",
+        "HEVC profile_idc \{cfg.profile_idc} (Main / Main 10 / RExt only)",
       ),
     )
   }
   if cfg.chroma_format != 1 {
     return Err(Unsupported("chroma format \{cfg.chroma_format} (4:2:0 only)"))
   }
-  if cfg.bit_depth_luma != 8 || cfg.bit_depth_chroma != 8 {
-    return Err(Unsupported("\{cfg.bit_depth_luma}-bit luma (8-bit only)"))
+  if cfg.bit_depth_luma < 8 ||
+    cfg.bit_depth_luma > 16 ||
+    cfg.bit_depth_chroma < 8 ||
+    cfg.bit_depth_chroma > 16 {
+    return Err(Unsupported("\{cfg.bit_depth_luma}-bit luma (8..16 bit only)"))
   }
   let au = @hevc.parse_access_unit(
     item.payload,
@@ -86,9 +94,14 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
     _ => return Err(Decode("cannot parse the HEVC access unit"))
   }
   // The SPS is the authority on what the picture actually is; a stale or
-  // optimistic hvcC must not let a 10-bit / 4:2:2 stream through.
-  if au.sps.bit_depth_luma != 8 || au.sps.bit_depth_chroma != 8 {
-    return Err(Unsupported("\{au.sps.bit_depth_luma}-bit luma (8-bit only)"))
+  // optimistic hvcC must not let a 4:2:2 or deeper-than-16-bit stream through.
+  if au.sps.bit_depth_luma < 8 ||
+    au.sps.bit_depth_luma > 16 ||
+    au.sps.bit_depth_chroma < 8 ||
+    au.sps.bit_depth_chroma > 16 {
+    return Err(
+      Unsupported("\{au.sps.bit_depth_luma}-bit luma (8..16 bit only)"),
+    )
   }
   if au.sps.chroma_format_idc != 1 || au.sps.separate_colour_plane {
     return Err(
@@ -123,40 +136,96 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       Some(@image.Crop::new(c.width, c.height, c.horiz_off, c.vert_off))
   }
   let alpha = decode_alpha(file, item)
-  let input : @image.RenderInput = {
-    y: Bytes::from_array(frame.y),
-    u: Bytes::from_array(frame.u),
-    v: Bytes::from_array(frame.v),
-    width: frame.width,
-    height: frame.height,
-    color: desc,
-    orientation: { angle: item.transform.angle, mirror: item.transform.mirror, },
-    crop_rect,
-    alpha,
-    icc: item.color.icc,
-  }
-  let rgba = @image.render(input) catch {
-    _ => return Err(Decode("colour / transform pipeline failed"))
-  }
+  let orientation = @image.Orientation::new(
+    item.transform.angle,
+    item.transform.mirror,
+  )
   let icc = item.color.icc
-  if opts.format.is_jpeg() {
-    let bytes = @jpeg.encode(rgba, options={ quality: opts.quality, icc, }) catch {
-      _ => return Err(Decode("JPEG encoding failed"))
-    }
-    Ok(bytes)
-  } else {
-    let bytes = @png.encode(rgba, options={
-      bit_depth: if opts.bit16 {
-        16
-      } else {
-        8
+  let deep = frame.bit_depth_luma > 8 || frame.bit_depth_chroma > 8
+  if deep && !opts.bit8 {
+    let input : @image.RenderInput16 = {
+      y: Bytes::from_array(frame.y),
+      u: Bytes::from_array(frame.u),
+      v: Bytes::from_array(frame.v),
+      width: frame.width,
+      height: frame.height,
+      bit_depth_luma: frame.bit_depth_luma,
+      bit_depth_chroma: frame.bit_depth_chroma,
+      color: desc,
+      orientation,
+      crop_rect,
+      alpha: match alpha {
+        None => None
+        Some(a) => Some(a.data)
       },
-      compression_level: 6,
+      alpha_depth: match alpha {
+        None => 8
+        Some(a) => a.bit_depth
+      },
       icc,
-    }) catch {
-      _ => return Err(Decode("PNG encoding failed"))
     }
-    Ok(bytes)
+    let rgba = @image.render16(input) catch {
+      _ => return Err(Decode("colour / transform pipeline failed"))
+    }
+    if opts.format.is_jpeg() {
+      let bytes = @jpeg.encode16(rgba, options={ quality: opts.quality, icc, }) catch {
+        _ => return Err(Decode("JPEG encoding failed"))
+      }
+      Ok(bytes)
+    } else {
+      let bytes = @png.encode16(rgba, options={
+        bit_depth: 16,
+        compression_level: 6,
+        icc,
+      }) catch {
+        _ => return Err(Decode("PNG encoding failed"))
+      }
+      Ok(bytes)
+    }
+  } else {
+    let alpha8 = match alpha {
+      None => None
+      Some(a) =>
+        if a.bit_depth == 8 {
+          Some(a.data)
+        } else {
+          Some(alpha_downconvert(a.data, a.bit_depth))
+        }
+    }
+    let input : @image.RenderInput = {
+      y: Bytes::from_array(frame.y),
+      u: Bytes::from_array(frame.u),
+      v: Bytes::from_array(frame.v),
+      width: frame.width,
+      height: frame.height,
+      color: desc,
+      orientation,
+      crop_rect,
+      alpha: alpha8,
+      icc,
+    }
+    let rgba = @image.render(input) catch {
+      _ => return Err(Decode("colour / transform pipeline failed"))
+    }
+    if opts.format.is_jpeg() {
+      let bytes = @jpeg.encode(rgba, options={ quality: opts.quality, icc, }) catch {
+        _ => return Err(Decode("JPEG encoding failed"))
+      }
+      Ok(bytes)
+    } else {
+      let bytes = @png.encode(rgba, options={
+        bit_depth: if opts.bit16 {
+          16
+        } else {
+          8
+        },
+        compression_level: 6,
+        icc,
+      }) catch {
+        _ => return Err(Decode("PNG encoding failed"))
+      }
+      Ok(bytes)
+    }
   }
 }
 
@@ -165,7 +234,7 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
 /// everything else is a genuine decode failure (exit 3).
 fn decode_failure(err : @decode.DecodeError) -> ConvertError {
   match err {
-    UnsupportedProfile => Unsupported("HEVC profile outside Main 8-bit 4:2:0")
+    UnsupportedProfile => Unsupported("HEVC profile outside 4:2:0, 8..16 bit")
     NotISlice => Unsupported("P / B slices are not decoded (I frames only)")
     NotImplemented =>
       Unsupported("multi-slice / tiles / WPP are not implemented")
@@ -174,10 +243,17 @@ fn decode_failure(err : @decode.DecodeError) -> ConvertError {
 }
 
 ///|
+/// The auxiliary alpha plane and the depth of its samples.
+priv struct AlphaData {
+  data : Bytes
+  bit_depth : Int32
+}
+
+///|
 /// Decode the `auxC` alpha item when the file links one. Its luma plane is
 /// the alpha channel; a decode failure simply means no alpha, matching
 /// libheif's "auxiliary image is optional" behaviour.
-fn decode_alpha(file : @heif.HeifFile, item : @heif.ImageItem) -> Bytes? {
+fn decode_alpha(file : @heif.HeifFile, item : @heif.ImageItem) -> AlphaData? {
   let id = match item.alpha {
     None => return None
     Some(a) => a
@@ -199,7 +275,21 @@ fn decode_alpha(file : @heif.HeifFile, item : @heif.ImageItem) -> Bytes? {
     _ => return None
   }
   match @decode.decode_i_frame(au.sps, au.pps, au) {
-    Ok(f) => Some(Bytes::from_array(f.y))
+    Ok(f) =>
+      Some({ data: Bytes::from_array(f.y), bit_depth: f.bit_depth_luma, })
     Err(_) => None
   }
+}
+
+///|
+/// Round a big-endian 16-bit alpha plane down to eight bits for the 8-bit
+/// render path. The same factor is used when the colour path widens alpha.
+fn alpha_downconvert(data : Bytes, bit_depth : Int32) -> Bytes {
+  let max_v : Int64 = (1L << bit_depth) - 1L
+  let out = FixedArray::make(data.length() / 2, b'\x00')
+  for i in 0..<out.length() {
+    let v = (data[i * 2].to_int64() << 8) | data[i * 2 + 1].to_int64()
+    out[i] = ((v * 255L + max_v / 2L) / max_v).to_byte()
+  }
+  Bytes::from_array(out)
 }

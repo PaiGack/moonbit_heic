@@ -36,6 +36,13 @@ pub(all) enum ReconstructError {
 /// which is exactly the Main 8-bit 4:2:0 non-extended case those fixtures
 /// were exported for; a real I frame derives them from its SPS/PPS.
 pub(all) struct ReconConfig {
+  /// Bit depth of the component being reconstructed (8..16). Every clip,
+  /// substitute value and dequant shift below derives from it; 8 is the
+  /// value every single-block golden fixture was exported at.
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
+  /// `persistent_rice_adaptation_enabled_flag` of the SPS.
+  persistent_rice_adaptation : Bool
   /// `sign_data_hiding_enabled_flag` of the PPS: changes the residual
   /// coefficient syntax (7.3.8.11 sign hiding), not just the arithmetic.
   sign_data_hiding : Bool
@@ -68,6 +75,9 @@ pub(all) struct ReconConfig {
 /// no sign hiding, no strong smoothing, no bypass, no transform skip.
 pub fn ReconConfig::default() -> ReconConfig {
   {
+    bit_depth_luma: 8,
+    bit_depth_chroma: 8,
+    persistent_rice_adaptation: false,
     sign_data_hiding: false,
     strong_intra_smoothing: false,
     intra_smoothing_disabled: false,
@@ -221,21 +231,37 @@ pub fn reconstruct_block_full(
   if (y + n - 1) * stride + x + n - 1 >= plane.length() {
     return Err(InvalidBlock)
   }
+  let bit_depth = if c_idx == 0 {
+    config.bit_depth_luma
+  } else {
+    config.bit_depth_chroma
+  }
 
   // 8.4.4.2.2 gather + substitute, then 8.4.4.2.3 smoothing and 8.4.4.2
   // prediction. chroma_array_type is 1 (4:2:0); the smoothing switches come
   // from the picture's SPS via `config`.
-  let gathered = @geometry.gather_ref(geom, plane, stride, x, y, n, c_idx, 2, 2)
+  let gathered = @geometry.gather_ref(
+    geom,
+    plane,
+    stride,
+    x,
+    y,
+    n,
+    c_idx,
+    2,
+    2,
+    bit_depth~,
+  )
   let r = @recon.RefSamples::new(n, gathered.s)
   r.filter_ref(
     mode,
     c_idx,
-    8,
+    bit_depth,
     1,
     config.strong_intra_smoothing,
     config.intra_smoothing_disabled,
   )
-  let pred = @recon.intra_predict(r, mode, c_idx, 8)
+  let pred = @recon.intra_predict(r, mode, c_idx, bit_depth)
   for j in 0..<n {
     for i in 0..<n {
       plane[(y + j) * stride + x + i] = pred[j * n + i]
@@ -256,8 +282,10 @@ pub fn reconstruct_block_full(
     max_transform_skip_size: config.max_transform_skip_size,
   }
   let params : @residual.ResidualParams = {
-    persistent_rice_adaptation: false,
+    persistent_rice_adaptation: config.persistent_rice_adaptation,
     chroma_array_type: 1,
+    // Extended precision is refused by parse_sps, so sps.coeffRange is 0
+    // for every depth this port accepts.
     coeff_range: 0,
     sign_data_hiding: config.sign_data_hiding,
     transform_skip_enabled: config.transform_skip_enabled,
@@ -284,21 +312,21 @@ pub fn reconstruct_block_full(
         j -= 1
       }
     }
-    add_residual(plane, stride, x, y, n, 0, coef, 8)
+    add_residual(plane, stride, x, y, n, 0, coef, bit_depth)
     return Ok(())
   }
   // 8.6.3 scaling: the selected 7.4.5 matrix, or flat-16 when there is none.
   let m = pick_scaling(config, log2_size, c_idx, skip)
-  @recon.dequant(coef, m, n, qp, 8, false)
+  @recon.dequant(coef, m, n, qp, bit_depth, false)
   let dst = c_idx == 0 && log2_size == 2
   if skip {
     // 8.6.2 transformSkip: no 2D transform, just the coefficient scale.
     let rotate = config.transform_skip_rotation && log2_size == 2 && c_idx == 0
     transform_skip(coef, rotate, log2_size)
   } else {
-    @recon.inverse_transform(coef, n, dst, 8, false)
+    @recon.inverse_transform(coef, n, dst, bit_depth, false)
   }
-  add_residual(plane, stride, x, y, n, 20 - 8, coef, 8)
+  add_residual(plane, stride, x, y, n, 20 - bit_depth, coef, bit_depth)
   Ok(())
 }
 

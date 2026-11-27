@@ -46,6 +46,7 @@ pub struct Options {
   format : Format
   quality : Int32
   bit16 : Bool
+  bit8 : Bool
   jobs : Int32
   help : Bool
 }

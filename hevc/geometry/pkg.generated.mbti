@@ -4,7 +4,7 @@ package "PaiGack/heic/hevc/geometry"
 // Values
 pub let avail_cases : Array[AvailCase]
 
-pub fn gather_ref(Geometry, Array[Int32], Int32, Int32, Int32, Int32, Int32, Int32, Int32) -> RefResult
+pub fn gather_ref(Geometry, Array[Int32], Int32, Int32, Int32, Int32, Int32, Int32, Int32, bit_depth? : Int32) -> RefResult
 
 pub let mta_cases : Array[MtaCase]
 

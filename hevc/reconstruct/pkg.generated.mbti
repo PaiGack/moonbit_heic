@@ -32,6 +32,9 @@ pub(all) struct ReconCase {
 }
 
 pub(all) struct ReconConfig {
+  bit_depth_luma : Int32
+  bit_depth_chroma : Int32
+  persistent_rice_adaptation : Bool
   sign_data_hiding : Bool
   strong_intra_smoothing : Bool
   intra_smoothing_disabled : Bool

@@ -10,7 +10,7 @@
 | `fixtures/` | 对拍与固件生成器的输入 |
 | `gen_*.mjs` | 由已提交真值表生成 `hevc/**/*golden.mbt`；用 `--check` 防漂移 |
 | `crosscheck_*.mjs` | 用独立 JS 转录复核真值表，不依赖 Go / 网络 |
-| `export_*_test.go` | 拷进上游 Go checkout 重生成真值表的导出器 |
+| `export_*_test.go` | 拷进上游 Go checkout 重生成真值表的导出器；`export_deep_golden_test.go` 用 `-tags noasm` 导出 10/12 bit 整帧 YUV |
 | `*_lib.mjs` | 多个脚本共用的转录实现 |
 | `m4_cli_selftest.mjs` / `build_m4_heic.mjs` | M4 端到端自检 |
 
