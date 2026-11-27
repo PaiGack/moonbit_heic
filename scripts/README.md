@@ -12,6 +12,7 @@
 | `crosscheck_*.mjs` | 用独立 JS 转录复核真值表，不依赖 Go / 网络 |
 | `export_*_test.go` | 拷进上游 Go checkout 重生成真值表的导出器；`export_deep_golden_test.go` 用 `-tags noasm` 导出 10/12 bit 整帧 YUV |
 | `*_lib.mjs` | 多个脚本共用的转录实现 |
+| `compare_official.mjs` | 用 libheif `heif-convert` 与本项目的 `heic2png` 逐一转换 `testdata/`，生成 `docs/testdata-官方工具对照.md` |
 | `m4_cli_selftest.mjs` / `build_m4_heic.mjs` | M4 端到端自检 |
 
 命令一律从仓库根目录执行，例如 `node scripts/gen_m3_golden.mjs --check`、
