@@ -26,6 +26,7 @@ pub(all) struct EncodeOptions {
   bit_depth : Int32
   compression_level : Int32
   icc : Bytes?
+  has_alpha : Bool
 }
 pub fn EncodeOptions::default() -> Self
 

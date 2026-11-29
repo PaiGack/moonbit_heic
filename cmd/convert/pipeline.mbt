@@ -103,6 +103,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
     item.transform.mirror,
   )
   let icc = item.color.icc
+  // libheif's PNG writer picks RGB or RGBA from the image it hands over: an
+  // item that declares no alpha is not written with an opaque alpha channel.
+  // The pixel values are the same either way; only IHDR differs.
+  let has_alpha = alpha is Some(_)
   let deep = frame.bit_depth_luma > 8 || frame.bit_depth_chroma > 8
   if deep && !opts.bit8 {
     let input : @image.RenderInput16 = {
@@ -139,6 +143,7 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
         bit_depth: 16,
         compression_level: 6,
         icc,
+        has_alpha,
       }) catch {
         _ => return Err(Decode("PNG encoding failed"))
       }
@@ -183,6 +188,7 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
         },
         compression_level: 6,
         icc,
+        has_alpha,
       }) catch {
         _ => return Err(Decode("PNG encoding failed"))
       }

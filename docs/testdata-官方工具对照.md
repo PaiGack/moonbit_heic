@@ -8,7 +8,7 @@
 - 本项目：MoonBit 原生 CLI `heic2png`（`moon build --target native` 产出的 `heic2png.exe`），命令 `heic2png -o <out.png> <input>`，默认 8-bit PNG。
 - 覆盖 `testdata/` 下全部 `.heic` / `.heif` / `.HEIC` 文件；`manifest.tsv` 只是期望值参考，不参与转换。
 - 官方工具若一个文件含多张顶层图，会输出 `out-1.png`、`out-2.png`…；优先取与本项目主图尺寸一致的一张，否则取第一张，张数与所选序号记在“官方张数”列。
-- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。官方默认输出 RGB，本项目默认输出 RGBA，alpha 差异不计入上述指标。
+- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。两侧都按「容器有没有声明 alpha」选 RGB / RGBA（IHDR color type 2 / 6，见 #35），alpha 差异不计入上述指标。
 - 失败侧记录退出码与 stderr 首行；两侧退出码语义不同（官方 1 为失败，本项目 1/2/3 分别为输入/不支持/解码失败），失败不计算像素指标。
 
 ## 环境与复现
@@ -35,11 +35,11 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 ### 差异归因（按观察到的现象）
 
 1. **能力边界**：28 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
-2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理；官方默认输出 RGB，项目输出 RGBA。
+2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理。
 3. **不是色度插值**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 分别为 42.13 / 43.32 / 6.83 / 12.91 dB，与默认参数完全相同；所以上述 42 dB 量级差异不能用“最近邻 vs 双线性”解释。
 4. **两个大幅离群值**：`conformance/C042.heic`（带 `imir` 垂直镜像）PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot=-270`）PSNR 12.91 dB，两侧尺寸一致但像素几乎不匹配；对任一侧做水平/垂直镜像或 180° 旋转也都没有接近。它们需要按 `imir` / grid 拼贴语义单独复查，不能与其他 42 dB 案例合并解释。
 5. **主图选择**：`conformance/C005.heic` 没有标记 primary，官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；这类文件的“哪张算主图”两侧定义不同。
-6. **元数据语义**：官方默认丢弃 alpha 与 ICC/Exif，按 RGB 写出；本项目把 `auxC` alpha 合成为 RGBA，并把 ICC 原样写进 `iCCP`。字节不可能相同，alpha 也不参与上述 PSNR。
+6. **元数据语义**：官方默认丢弃 ICC/Exif；本项目把 ICC 原样写进 `iCCP`。无 alpha 的图两侧都是 RGB（color type 2），有 `auxC` alpha 的图两侧都是 RGBA（color type 6），与 `heif-convert` 的形态一致。字节不可能相同，alpha 也不参与上述 PSNR。
 
 ## 逐文件结果
 

@@ -115,7 +115,8 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
   PQ / HLG 的最简 SDR 映射、alpha 平面合成。整数定点，尺寸一律 `Int64`。
 - `image/`：MIAF 7.3.6.7 顺序——先 `clap` 裁剪，再 `irot`（0/90/180/270）、
   `imir`（水平/垂直），最后交给编码器。
-- `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16、可控 DEFLATE 级别
+- `io/png/`：自写 chunk 层，支持 RGBA8 / RGBA16，以及无 alpha 时的 RGB8 /
+  RGB16（IHDR color type 2）、可控 DEFLATE 级别
   （复用 MoonBit core 的 `compress/zlib`）、CRC-32、以及 `colr`/`prof` 的
   ICC profile 原样塞进 `iCCP`。8 bit 源由 `--16bit` 扩成 16-bit 容器；
   9–16 bit 源默认走真 16-bit 编码，`--8bit` 才降采样。`pixi` 不参与这个决定，
@@ -244,6 +245,10 @@ SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
 
 - 带 `auxC` alpha 的图，PNG 出真 RGBA；JPEG 按 alpha 合成到白底
   （见 M4 一节），输出本身不含 alpha 通道。
+- 没有 alpha 的图，PNG 写 IHDR color type 2（RGB，3 字节/像素；16-bit 为
+  6 字节/像素），与 `heif-convert` 的形态一致。是否带 alpha 只看容器有没有
+  声明 alpha 辅图，不看像素是否全不透明：上采样过的像素值完全不变，少的
+  只是那个恒为 255 的通道。
 - 没有 `nclx` 时，只有 VUI 的 `matrix_coefficients` 落在 1/5/6/9 才采信；
   VUI 的 transfer / range 只在矩阵被采信时才跟着用，否则整个退回
   BT.709 limited。所以「RAW 域 / `unspecified` 矩阵」的图会被当成 BT.709 解，

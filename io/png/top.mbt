@@ -26,16 +26,22 @@ pub suberror PngError {
 ///|
 /// Options for the encoder. `bit_depth` is 8 or 16; `icc` is the raw profile
 /// payload from a `colr`/`prof` box, carried verbatim into `iCCP`.
+///
+/// `has_alpha` picks the IHDR colour type: `true` writes 6 (RGBA) and reads
+/// four channels per pixel from the buffer, `false` writes 2 (RGB) and reads
+/// three, so the caller must hand over exactly that layout. The default keeps
+/// the historical RGBA behaviour for existing callers.
 pub(all) struct EncodeOptions {
   bit_depth : Int32
   /// DEFLATE level 0..=9, passed to core zlib.
   compression_level : Int32
   icc : Bytes?
+  has_alpha : Bool
 }
 
 ///|
 pub fn EncodeOptions::default() -> EncodeOptions {
-  { bit_depth: 8, compression_level: 6, icc: None, }
+  { bit_depth: 8, compression_level: 6, icc: None, has_alpha: true, }
 }
 
 ///|
@@ -93,10 +99,14 @@ fn chunk(typ : Bytes, data : Bytes) -> Bytes {
 /// PNG filter type 1 (Sub): each byte is stored as the difference from the
 /// byte `bpp` positions to its left. Filtering is what makes DEFLATE useful
 /// on a gradient; type 0 (None) would also be valid, just larger.
+///
+/// `bpp` is the *filter unit* of PNG 1.2 §9.2: three bytes for 8-bit RGB,
+/// four for 8-bit RGBA, and twice those for 16-bit. Every byte of a unit is
+/// in the same channel, so the left neighbour is always `bpp` back — a fixed
+/// `x < 4` guard would corrupt RGB, where it would reach into the previous
+/// pixel's third channel.
 fn filter_sub(data : BytesView, width : Int64, bpp : Int64) -> Bytes {
   // PNG scanlines are: one filter byte, then `width * bpp` sample bytes.
-  // Filter type 1 (Sub) stores each byte as its difference from the byte
-  // `bpp` positions to the left (zero when there is no left neighbour).
   let stride = width * bpp
   let rows = data.length().to_int64() / stride
   let out = FixedArray::make((rows * (stride + 1L)).to_int(), b'\x00')
@@ -118,28 +128,51 @@ fn filter_sub(data : BytesView, width : Int64, bpp : Int64) -> Bytes {
 }
 
 ///|
-/// Build the scanline stream for a raw RGBA buffer. PNG 16-bit samples are
-/// big-endian: an 8-bit source is widened by byte replication, while a deep
-/// source passes its real 16-bit samples straight through.
+/// Bytes per channel — 1 at 8 bits, 2 at 16 bits. Only `encode` uses it to
+/// split 16-bit samples into their two halves.
+fn pixel_unit(bit_depth : Int32) -> Int64 {
+  if bit_depth == 16 {
+    2L
+  } else {
+    1L
+  }
+}
+
+///|
+/// Bytes per pixel in the source buffer: four channels for RGBA, three for
+/// RGB, doubled at 16 bits per channel. This is also PNG's filter unit.
+fn pixel_bytes(bit_depth : Int32, has_alpha : Bool) -> Int64 {
+  let channels = if has_alpha { 4L } else { 3L }
+  channels * pixel_unit(bit_depth)
+}
+
+///|
+/// Build the scanline stream for a raw interleaved buffer of `width * height`
+/// pixels whose every channel is the same width, so the source stride and
+/// PNG's filter unit coincide. PNG 16-bit samples are big-endian: an 8-bit
+/// source is widened by byte replication, while a deep source passes its real
+/// 16-bit samples straight through.
 fn scanlines(
   data : Bytes,
   width : Int64,
   height : Int64,
-  bpp : Int64,
+  pixel_bytes : Int64,
 ) -> Bytes raise PngError {
-  let expected = width * height * bpp
+  let expected = width * height * pixel_bytes
   if expected <= 0L ||
     expected > 2147483647L ||
     data.length().to_int64() < expected {
     raise InvalidImage
   }
-  filter_sub(data[:expected.to_int()], width, bpp)
+  filter_sub(data[:expected.to_int()], width, pixel_bytes)
 }
 
 ///|
 /// Layout: signature, IHDR, optional iCCP, IDAT, IEND. Colour type 6 (RGBA)
-/// with bit depth 8 or 16. `iCCP` stores the profile name plus a zero byte
-/// and the zlib-compressed profile, exactly as PNG 1.2 §11.3.3.3 specifies.
+/// or 2 (RGB), bit depth 8 or 16, chosen by `options.has_alpha`; `data` must
+/// already be interleaved in that layout. `iCCP` stores the profile name plus
+/// a zero byte and the zlib-compressed profile, exactly as PNG 1.2 §11.3.3.3
+/// specifies.
 fn encode_raw(
   width : Int64,
   height : Int64,
@@ -155,6 +188,7 @@ fn encode_raw(
     raise InvalidImage
   }
   let level = options.compression_level.clamp(min=0, max=9)
+  let colour_type : Byte = if options.has_alpha { b'\x06' } else { b'\x02' }
   let out : Array[Byte] = []
   for b in signature {
     out.push(b)
@@ -169,7 +203,7 @@ fn encode_raw(
     ihdr[4 + i] = ih[i]
   }
   ihdr[8] = bit_depth.to_byte()
-  ihdr[9] = b'\x06' // colour type 6: RGBA
+  ihdr[9] = colour_type // 6: RGBA, 2: RGB
   ihdr[10] = b'\x00' // compression: DEFLATE
   ihdr[11] = b'\x00' // filter: adaptive (we emit Sub)
   ihdr[12] = b'\x00' // interlace: none
@@ -191,7 +225,7 @@ fn encode_raw(
       }
     }
   }
-  let bpp : Int64 = if bit_depth == 16 { 8L } else { 4L }
+  let bpp = pixel_bytes(bit_depth, options.has_alpha)
   let raw = scanlines(data, width, height, bpp)
   let idat = @zlib.compress(raw, strategy=@flate.Standard(level~))
   for b in chunk(b"IDAT", idat) {
@@ -204,8 +238,36 @@ fn encode_raw(
 }
 
 ///|
+/// Drop the alpha channel of an interleaved RGBA buffer. `unit` is the bytes
+/// per channel (1 or 2), so 16-bit samples keep both halves of each sample.
+fn drop_alpha(
+  data : Bytes,
+  pixels : Int64,
+  unit : Int64,
+) -> Bytes raise PngError {
+  let source = pixels * 4L * unit
+  let out_size = pixels * 3L * unit
+  if out_size > 2147483647L || data.length().to_int64() < source {
+    raise InvalidImage
+  }
+  let out = FixedArray::make(out_size.to_int(), b'\x00')
+  for i in 0..<pixels.to_int() {
+    let src = i.to_int64() * 4L * unit
+    let dst = i.to_int64() * 3L * unit
+    for c in 0..<(3L * unit).to_int() {
+      out[(dst + c.to_int64()).to_int()] = data[(src + c.to_int64()).to_int()]
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
 /// Encode an 8-bit RGBA picture to PNG. `bit_depth: 16` widens every byte
 /// into two identical bytes, preserving the picture's values.
+///
+/// With `has_alpha: false` the picture is written as colour type 2: the alpha
+/// channel is dropped from the output container, but the three colour channels
+/// stay byte-identical, so the decoded pixels are unchanged.
 pub fn encode(
   image : @color.Rgba8,
   options~ : EncodeOptions = EncodeOptions::default(),
@@ -213,12 +275,21 @@ pub fn encode(
   if options.bit_depth != 8 && options.bit_depth != 16 {
     raise InvalidImage
   }
-  let data = if options.bit_depth == 16 {
+  let widened = if options.bit_depth == 16 {
     image.to_rgba16() catch {
       _ => raise InvalidImage
     }
   } else {
     image.data
+  }
+  let data = if options.has_alpha {
+    widened
+  } else {
+    drop_alpha(
+      widened,
+      image.width * image.height,
+      pixel_unit(options.bit_depth),
+    )
   }
   encode_raw(image.width, image.height, options.bit_depth, data, options)
 }
@@ -226,10 +297,17 @@ pub fn encode(
 ///|
 /// Encode a real 16-bit RGBA picture. This is the path every 9..16-bit HEVC
 /// source takes: the samples are the decoder's own, scaled to 16 bits, and
-/// the IHDR declares colour type 6 at 16 bits per channel.
+/// the IHDR declares colour type 6 at 16 bits per channel — or 2 with
+/// `has_alpha: false`, where the alpha sample is dropped and the three colour
+/// samples are written unchanged.
 pub fn encode16(
   image : @color.Rgba16,
   options~ : EncodeOptions = EncodeOptions::default(),
 ) -> Bytes raise PngError {
-  encode_raw(image.width, image.height, 16, image.data, options)
+  let data = if options.has_alpha {
+    image.data
+  } else {
+    drop_alpha(image.data, image.width * image.height, 2L)
+  }
+  encode_raw(image.width, image.height, 16, data, options)
 }

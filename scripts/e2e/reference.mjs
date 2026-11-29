@@ -57,9 +57,12 @@ export function decodePng(png) {
   if (!ihdr) throw new Error("no IHDR");
   const width = ihdr.readUInt32BE(0), height = ihdr.readUInt32BE(4);
   const depth = ihdr[8], colour = ihdr[9];
-  if (depth !== 8 || colour !== 6) throw new Error(`unsupported PNG depth/colour ${depth}/${colour}`);
+  // 6 is RGBA, 2 is RGB: the CLI writes RGB for an item with no alpha, so the
+  // reference expands both to RGBA (opaque) and compares like for like.
+  if (depth !== 8 || (colour !== 6 && colour !== 2)) throw new Error(`unsupported PNG depth/colour ${depth}/${colour}`);
+  const channels = colour === 6 ? 4 : 3;
   const raw = inflateSync(Buffer.concat(idat));
-  const bpp = 4, stride = width * bpp;
+  const bpp = channels, stride = width * channels;
   const out = Buffer.alloc(height * stride);
   let prev = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {
@@ -83,7 +86,14 @@ export function decodePng(png) {
     line.copy(out, y * stride);
     prev = line;
   }
-  return { width, height, rgba: out };
+  if (channels === 4) return { width, height, rgba: out };
+  const rgba = Buffer.alloc(width * height * 4, 255);
+  for (let p = 0; p < width * height; p++) {
+    rgba[p * 4] = out[p * 3];
+    rgba[p * 4 + 1] = out[p * 3 + 1];
+    rgba[p * 4 + 2] = out[p * 3 + 2];
+  }
+  return { width, height, rgba };
 }
 
 ///|

@@ -25,7 +25,10 @@ try {
   run(["-f", "jpg", "-q", "90", heic, jpg]);
 
   const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
-  const checkPng = (path, bitDepth, width = 128, height = 128) => {
+  // `colourType` is 6 (RGBA) or 2 (RGB). A HEIC item that declares no alpha
+  // must come out as RGB: the extra opaque channel is a container difference,
+  // not a pixel difference.
+  const checkPng = (path, bitDepth, width = 128, height = 128, colourType = 2) => {
     const d = readFileSync(path);
     assert(d.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "PNG signature");
     let off = 8, ihdr = null, idat = false, iend = false;
@@ -40,7 +43,7 @@ try {
     assert(ihdr && ihdr.length === 13, "IHDR present");
     assert(ihdr.readUInt32BE(0) === width && ihdr.readUInt32BE(4) === height, "IHDR geometry");
     assert(ihdr[8] === bitDepth, `IHDR bit depth ${bitDepth}`);
-    assert(ihdr[9] === 6, "IHDR RGBA colour type");
+    assert(ihdr[9] === colourType, `IHDR colour type ${colourType}`);
     assert(idat && iend, "IDAT + IEND present");
   };
   checkPng(png8, 8);

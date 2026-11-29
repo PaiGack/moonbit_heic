@@ -81,6 +81,7 @@ test "ICC profile survives the whole pipeline into PNG and JPEG" {
     bit_depth: 8,
     compression_level: 6,
     icc: Some(icc),
+    has_alpha: true,
   })
   let jpeg = @jpeg.encode(rgba, options={ quality: 85, icc: Some(icc), })
   assert_true(png.length() > 0)
