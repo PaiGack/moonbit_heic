@@ -44,9 +44,12 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       return Err(Unsupported("unsupported HEIF container feature"))
     Err(_) => return Err(Input("invalid HEIF container"))
   }
-  let item = match file.primary_image() {
+  // The *display* image, not necessarily `pitm`: a file whose `pitm` names a
+  // thumbnail (C005) still has a full-size picture, and that is the one an
+  // enumerating reader prints first. `heicinfo` keeps the literal `pitm`.
+  let item = match file.display_image() {
     Ok(it) => it
-    Err(_) => return Err(Unsupported("no readable primary image"))
+    Err(_) => return Err(Unsupported("no readable display image"))
   }
   let decoded_result = if item.item_type == "grid" {
     decode_grid(file, item)

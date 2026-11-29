@@ -388,3 +388,59 @@ pub fn HeifFile::primary_image(self : HeifFile) -> Result[ImageItem, HeifError] 
   }
   self.describe_item(it.id)
 }
+
+///|
+/// The picture a *conversion* should show: `pitm` when it is a picture of its
+/// own, otherwise the first one the file has in `iinf` order.
+///
+/// `heif-convert` walks every top-level image of the file; this port writes
+/// one picture, so what it needs is the one an enumerating reader would print
+/// first. A thumbnail or an alpha plane is never that picture — it is a part
+/// of another item, shown at the wrong size or with the wrong channels.
+///
+/// `pitm` still wins whenever it is a picture of its own, so a file that
+/// declares its subject keeps it. When it names a thumbnail (C005's `pitm` is
+/// a 128x72 preview) or is missing, the first displayable item stands in.
+/// `primary_image` keeps the literal `pitm` reading for `heicinfo`; this is
+/// the reading the conversion entry wants.
+#warnings("-result_error_return")
+pub fn HeifFile::display_image(self : HeifFile) -> Result[ImageItem, HeifError] {
+  let prim = self.meta.primary
+  if self.is_top_level_item(prim) {
+    return self.describe_item(prim)
+  }
+  for id in self.meta.order {
+    if self.is_top_level_item(id) {
+      return self.describe_item(id)
+    }
+  }
+  Err(Invalid)
+}
+
+///|
+/// Whether the item is a picture in its own right: present, and not a
+/// thumbnail or an auxiliary plane of another item.
+fn HeifFile::is_top_level_item(self : HeifFile, id : Int64) -> Bool {
+  if self.meta.items.get(id) is None {
+    return false
+  }
+  for r in self.meta.refs {
+    if is_display_only(r.typ) && r.from == id {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// The relations that mark an item as display-only rather than a picture of
+/// its own.
+///
+/// `thmb` runs from a thumbnail to the picture it depicts and `auxl` from an
+/// auxiliary plane (alpha, depth, gain map) to the picture it belongs to:
+/// both ends describe one picture, and the source is the part no viewer shows
+/// on its own. `dimg` is deliberately not one of them — a grid tile or an
+/// overlay layer is a complete picture, so `pitm` may name one.
+fn is_display_only(typ : BoxType) -> Bool {
+  typ == "thmb" || typ == "auxl"
+}
