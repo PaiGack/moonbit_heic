@@ -88,3 +88,86 @@ test "crop allocation size stays 64-bit" {
   assert_eq(size, 10000000000L)
   assert_eq(size.to_int(), 1410065408)
 }
+
+///|
+/// The four `irot` angles against the mapping the official decoder uses:
+/// `rotate_ccw(90)` is `out(y, x) = in(x, h-1-y)`, the 180° reversal is
+/// `out(y, x) = in(w-1-y, h-1-x)`, and `rotate_ccw(270)` is
+/// `out(y, x) = in(w-1-y, x)`. The source is an antisymmetric 4x2 ladder, so a
+/// swapped 90/270 pair cannot pass.
+test "irot angles match the official rotate_ccw mapping" {
+  let img = sample(4L, 2L)
+  let r90 = @image.orient(img, { angle: 1, mirror: None, })
+  assert_eq(r90.width, 2L)
+  assert_eq(r90.height, 4L)
+  for x in 0..<2 {
+    for y in 0..<4 {
+      assert_eq(
+        r90.pixel(x.to_int64(), y.to_int64()),
+        img.pixel(y.to_int64(), 1L - x.to_int64()),
+      )
+    }
+  }
+  let r270 = @image.orient(img, { angle: 3, mirror: None, })
+  assert_eq(r270.width, 2L)
+  assert_eq(r270.height, 4L)
+  for x in 0..<2 {
+    for y in 0..<4 {
+      assert_eq(
+        r270.pixel(x.to_int64(), y.to_int64()),
+        img.pixel(3L - y.to_int64(), x.to_int64()),
+      )
+    }
+  }
+  // A swapped pair would make these two the same picture.
+  assert_true(r90.pixel(0L, 0L) != r270.pixel(0L, 0L))
+}
+
+///|
+/// `imir` axis 0 mirrors about the vertical axis, which is a flip in x: the
+/// left and right columns trade places and the height stays put. Axis 1 is the
+/// horizontal-axis mirror, a flip in y. Both names describe the axis the
+/// picture is mirrored about, not the direction the pixels travel.
+test "imir axis 0 flips x and axis 1 flips y" {
+  let img = sample(4L, 3L)
+  let flip_x = @image.orient(img, { angle: 0, mirror: Some(0), })
+  assert_eq(flip_x.width, 4L)
+  assert_eq(flip_x.height, 3L)
+  for x in 0..<4 {
+    for y in 0..<3 {
+      assert_eq(
+        flip_x.pixel(x.to_int64(), y.to_int64()),
+        img.pixel(3L - x.to_int64(), y.to_int64()),
+      )
+    }
+  }
+  let flip_y = @image.orient(img, { angle: 0, mirror: Some(1), })
+  assert_eq(flip_y.width, 4L)
+  assert_eq(flip_y.height, 3L)
+  for x in 0..<4 {
+    for y in 0..<3 {
+      assert_eq(
+        flip_y.pixel(x.to_int64(), y.to_int64()),
+        img.pixel(x.to_int64(), 2L - y.to_int64()),
+      )
+    }
+  }
+  assert_true(flip_x.data != flip_y.data)
+}
+
+///|
+/// All four angles crossed with both mirror axes: the pair has to compose as
+/// `mirror(rotate)`, never `rotate(mirror)`.
+test "every irot angle composes with both imir axes" {
+  let img = sample(4L, 3L)
+  for angle in 0..<4 {
+    let turned = @image.orient(img, { angle, mirror: None, })
+    for axis in 0..<2 {
+      let both = @image.orient(img, { angle, mirror: Some(axis), })
+      let expected = @image.orient(turned, { angle: 0, mirror: Some(axis), })
+      assert_eq(both.width, expected.width)
+      assert_eq(both.height, expected.height)
+      assert_eq(both.data, expected.data)
+    }
+  }
+}
