@@ -22,7 +22,8 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 | SIMD | amd64 AVX2/AVX-512、arm64 NEON、riscv64 RVV | 无，单线程；`-j` 只并行多个文件 |
 | HEIC 容器 | alpha / grid / clap / irot / imir / colr / Exif / XMP / 图像序列 / 缩略图 | alpha / grid（逐 tile 拼接）/ clap / irot / imir / colr / 缩略图；Exif/XMP 原样读取与展示，不解析内部字段；图像序列明确拒绝 |
 
-带 `auxC` alpha 的图 PNG 输出真 RGBA；JPEG 会把 RGBA 按 alpha 合成到白底，
+带 `auxC` alpha 的图 PNG 输出真 RGBA；没有 alpha 的图写 RGB（IHDR color
+type 2），与 `heif-convert` 一致。JPEG 会把 RGBA 按 alpha 合成到白底，
 输出本身不含 alpha 通道。畸形码流与不支持的声明一律报错，不产出似是而非的像素。
 
 ## 快速开始
