@@ -42,6 +42,12 @@
       script:
         - bash scripts/ci/parity.sh
 
+    # 官方对照脚本的自检。CI 没有 heif-convert，也不该要求有：这里只验分组表、
+    # 分组摘要、计划输出，以及「缺 heif-convert 时优雅跳过且不落地 results.json」。
+    - name: official comparison harness self-test
+      script:
+        - bash scripts/ci/compare-official.sh
+
     # Golden 固件由已提交的真值表生成；手改导致漂移时，解码器会拿着自己的
     # 固件自测通过，却和上游不一致。生成器与独立 JS 转录复核逐层兜住。
     - name: golden fixtures are current

@@ -1,0 +1,61 @@
+{
+  "note": "按 docs/对齐官方实现方案.md §1「验收原则」把 testdata 里的 fixture 分组。这里只描述「该看哪几张图」，不记录任何 PSNR 数值，也不当作基线：compare_official.mjs 的 --report 与 --plan 都从这里读取分组。",
+  "groups": [
+    {
+      "id": "colour",
+      "name": "颜色组",
+      "stage": "P1",
+      "expect": "无 nclx 的普通图：PSNR 应持续前进（目标 ≥ 45 dB），MAE < 1.0",
+      "files": [
+        "conformance/C001.heic",
+        "conformance/C002.heic",
+        "conformance/C003.heic",
+        "conformance/C009.heic",
+        "conformance/C010.heic",
+        "conformance/C011.heic",
+        "conformance/C015.heic",
+        "conformance/C016.heic"
+      ]
+    },
+    {
+      "id": "orientation",
+      "name": "旋转组",
+      "stage": "P2",
+      "expect": "irot / imir 方向：PSNR 应持续前进（目标 ≥ 45 dB）",
+      "files": [
+        "conformance/C042.heic",
+        "camera/Issue 487.heic"
+      ]
+    },
+    {
+      "id": "geometry",
+      "name": "几何组",
+      "stage": "P3",
+      "expect": "展示图选择：应与官方几何一致（C005 = 1280×720）",
+      "files": [
+        "conformance/C005.heic"
+      ]
+    },
+    {
+      "id": "container",
+      "name": "容器组",
+      "stage": "P4",
+      "expect": "PNG IHDR color type 与官方一致（无 alpha = 2，有 alpha = 6）",
+      "files": [
+        "conformance/C001.heic"
+      ]
+    },
+    {
+      "id": "regression",
+      "name": "回归组",
+      "stage": "全程",
+      "expect": "已对齐的图不得下降（Issue 437 曾 56 dB）",
+      "files": [
+        "conformance/C013.heic",
+        "conformance/C053.heic",
+        "conformance/MIAF007.heic",
+        "camera/Issue 437 (dotnet).heic"
+      ]
+    }
+  ]
+}
