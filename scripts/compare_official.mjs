@@ -5,11 +5,26 @@
 //
 //   node scripts/compare_official.mjs
 //   node scripts/compare_official.mjs --doc docs/testdata-官方工具对照.md
+//   node scripts/compare_official.mjs --report /tmp/groups.md
+//   node scripts/compare_official.mjs --plan
+//
+// This script diagnoses; it never gates. There is deliberately no `--check`:
+// the numbers it prints are the ones under repair (docs/对齐官方实现方案.md §1).
+// `--report` writes the five groups of §1, `--plan` lists the fixtures that
+// have not been compared yet, and neither needs `heif-convert`.
 
 import { execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { decodePng, compareRgb } from "../testdata/analysis/png.mjs";
+import {
+  loadGroups,
+  listTestdata,
+  summarise,
+  formatReport,
+  plan,
+  formatPlan,
+} from "./groups.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TESTDATA = path.join(ROOT, "testdata");
@@ -28,21 +43,10 @@ function args() {
 }
 
 ///|
+/// Every HEIC/HEIF under testdata/, relative to it. The walk lives in
+/// `groups.mjs` so the self-test can use it without this script.
 function listImages() {
-  const out = [];
-  const walk = (dir) => {
-    for (const name of fs.readdirSync(dir).sort()) {
-      const full = path.join(dir, name);
-      const st = fs.statSync(full);
-      if (st.isDirectory()) {
-        walk(full);
-      } else if (/\.(heic|heif)$/i.test(name)) {
-        out.push(path.relative(TESTDATA, full));
-      }
-    }
-  };
-  walk(TESTDATA);
-  return out;
+  return listTestdata(TESTDATA);
 }
 
 ///|
@@ -237,6 +241,7 @@ function writeDoc(results, outPath) {
     node: process.version,
   };
   const lines = [];
+  lines.push("<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 4 条与分组说明是手写补的，重跑时保留在本脚本里 -->");
   lines.push("# testdata 图片：官方 libheif 与本项目 heic2png 逐一对照");
   lines.push("");
   lines.push(`生成时间：${versions.date}`);
@@ -249,6 +254,12 @@ function writeDoc(results, outPath) {
   lines.push("- 官方工具若一个文件含多张顶层图，会输出 `out-1.png`、`out-2.png`…；优先取与本项目主图尺寸一致的一张，否则取第一张，张数与所选序号记在“官方张数”列。");
   lines.push("- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。官方默认输出 RGB，本项目默认输出 RGBA，alpha 差异不计入上述指标。");
   lines.push("- 失败侧记录退出码与 stderr 首行；两侧退出码语义不同（官方 1 为失败，本项目 1/2/3 分别为输入/不支持/解码失败），失败不计算像素指标。");
+  lines.push("- 本表**只用于诊断**：脚本没有 `--check`，不把任何一次 PSNR 固定成基线。验收按阶段看受影响的指标组（颜色组 / 旋转组 / 几何组 / 容器组 / 回归组，分组定义在 `scripts/compare_groups.json`，口径见 `docs/对齐官方实现方案.md` §1），用 `--report` 出分组摘要：");
+  lines.push("  ```bash");
+  lines.push("  node scripts/compare_official.mjs --report /tmp/heic-groups.md   # 用已有 results.json，不重跑转换");
+  lines.push("  node scripts/compare_official.mjs --plan                          # 只列还没对照的 fixture");
+  lines.push("  ```");
+  lines.push("- 缺少 `heif-convert` 或未构建 `heic2png` 时，脚本不写任何 `results.json`，打印缺什么、怎么装，退出码 2；设 `HEIC_COMPARE_SKIP=1` 则按设计跳过、退出码 0。CI 不跑像素对照，只跑不需要参考解码器的那部分自检（`scripts/ci/compare-official.sh`）。");
   lines.push("");
   lines.push("## 环境与复现");
   lines.push("");
@@ -260,6 +271,8 @@ function writeDoc(results, outPath) {
   lines.push("moon build --target native");
   lines.push("node scripts/compare_official.mjs");
   lines.push("node scripts/compare_official.mjs --doc docs/testdata-官方工具对照.md");
+  lines.push("node scripts/compare_official.mjs --report /tmp/heic-groups.md");
+  lines.push("node scripts/compare_official.mjs --plan");
   lines.push("# 抽样诊断：官方强制最近邻色度上采样");
   lines.push("HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conformance/C001.heic --chroma nn --force --no-doc");
   lines.push("```");
@@ -276,7 +289,12 @@ function writeDoc(results, outPath) {
   lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。`);
   lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理；官方默认输出 RGB，项目输出 RGBA。");
   lines.push("3. **不是色度插值**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 分别为 42.13 / 43.32 / 6.83 / 12.91 dB，与默认参数完全相同；所以上述 42 dB 量级差异不能用“最近邻 vs 双线性”解释。");
-  lines.push("4. **两个大幅离群值**：`conformance/C042.heic`（带 `imir` 垂直镜像）PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot=-270`）PSNR 12.91 dB，两侧尺寸一致但像素几乎不匹配；对任一侧做水平/垂直镜像或 180° 旋转也都没有接近。它们需要按 `imir` / grid 拼贴语义单独复查，不能与其他 42 dB 案例合并解释。");
+  // Kept in step with docs/对齐官方实现方案.md §2.2: 180° on the project output
+  // brings C042 / Issue 487 back to the ordinary 42 dB / near-identical level,
+  // which is a direction-mapping bug (90/270 swapped, `imir` axis semantics),
+  // not a colour or property-order problem. Also mirrored in
+  // docs/testdata-官方工具对照.md 差异归因第 4 条 by hand — keep them equal.
+  lines.push("4. **两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）PSNR 12.91 dB。把**本项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确；单独的水平镜像 / 垂直镜像都到不了这个量级。成因是方向映射：90° 与 270° 的实现互换（`irot` 的 270° 被当成 90° 执行），以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 horizontal direction 的逐行 flip，而 `heif-info` 又把它显示成 “mirror: vertical”）。已推翻本表先前「对任一侧做镜像/旋转都不接近」的结论，证据链与修法见 `docs/对齐官方实现方案.md` §2.2。");
   lines.push("5. **主图选择**：`conformance/C005.heic` 没有标记 primary，官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；这类文件的“哪张算主图”两侧定义不同。");
   lines.push("6. **元数据语义**：官方默认丢弃 alpha 与 ICC/Exif，按 RGB 写出；本项目把 `auxC` alpha 合成为 RGBA，并把 ICC 原样写进 `iCCP`。字节不可能相同，alpha 也不参与上述 PSNR。");
   lines.push("");
@@ -336,19 +354,136 @@ function writeDoc(results, outPath) {
 }
 
 ///|
+/// Which external tools this run needs, and whether they are usable.
+/// `heif-convert` is the reference decoder; CI does not have it (and should
+/// not be asked to), so its absence is a documented skip, not a crash.
+function toolsMissing() {
+  const missing = [];
+  if (!fs.existsSync(CLI)) {
+    missing.push({ tool: `heic2png (${CLI})`, fix: "moon build --target native" });
+  }
+  const probe = spawnSync(OFFICIAL, ["--version"], { encoding: "utf8", timeout: 30_000 });
+  if (probe.error || probe.status !== 0) {
+    missing.push({
+      tool: OFFICIAL,
+      fix: "apt-get install -y libheif-examples libheif-plugin-libde265（Debian/Ubuntu）",
+    });
+  }
+  return missing;
+}
+
+///|
+function readResults() {
+  return fs.existsSync(RESULTS) ? JSON.parse(fs.readFileSync(RESULTS, "utf8")) : [];
+}
+
+///|
+function optionValue(argv, name, fallback) {
+  const i = argv.indexOf(name);
+  return i !== -1 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : fallback;
+}
+
+///|
+/// `--report`: the five groups of docs/对齐官方实现方案.md §1, rendered from
+/// the `results.json` on disk. No thresholds, no pass/fail, no baseline.
+function writeReport(results, outPath) {
+  const text = formatReport(summarise(results, loadGroups()), {
+    work: RESULTS,
+    count: results.length,
+  });
+  if (outPath === "-") {
+    process.stdout.write(text);
+  } else {
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, text);
+    console.log(`wrote ${outPath}`);
+  }
+}
+
+///|
+/// `--plan`: list group fixtures that are not in `results.json` yet. Costs no
+/// external tool, which is exactly why CI can run it.
+function printPlan(results) {
+  const groups = loadGroups();
+  const p = plan(results, groups, { files: listImages() });
+  process.stdout.write(formatPlan(p, { work: RESULTS, groups: groups.length }));
+  if (p.stale.length > 0) {
+    console.error(`compare_official: ${p.stale.length} group fixture(s) missing from testdata`);
+    process.exit(2);
+  }
+  if (p.pending.length > 0) {
+    console.error(`compare_official: ${p.pending.length} fixture(s) not compared yet`);
+    process.exit(1);
+  }
+}
+
+///|
 function main() {
   const argv = args();
-  const docIndex = argv.indexOf("--doc");
-  if (docIndex !== -1) {
-    const out = argv[docIndex + 1] || path.join(ROOT, "docs/testdata-官方工具对照.md");
-    writeDoc(JSON.parse(fs.readFileSync(RESULTS, "utf8")), path.resolve(ROOT, out));
+  // HEIC_COMPARE_SKIP turns the "no heif-convert here" exit 2 into exit 0
+  // **only for that reason**: a genuine comparison failure still fails. It
+  // exists so CI can prove the skip path without the reference tool.
+  const skip = !!process.env.HEIC_COMPARE_SKIP;
+  const noDoc = argv.includes("--no-doc");
+  const reportPath = optionValue(argv, "--report", null);
+
+  // Both of these read the results on disk only; they must work on a machine
+  // without `heif-convert` and without a native build.
+  if (argv.includes("--plan")) {
+    printPlan(readResults());
     return;
   }
-  if (!fs.existsSync(CLI)) {
-    throw new Error(`missing ${CLI}; run: moon build --target native`);
+  if (argv.includes("--doc") || reportPath) {
+    if (!fs.existsSync(RESULTS)) {
+      console.error(
+        `compare_official: no results at ${RESULTS}; run the comparison first ` +
+          `(needs ${OFFICIAL} and \`moon build --target native\`)`,
+      );
+      process.exit(2);
+    }
+    const results = readResults();
+    if (argv.includes("--doc")) {
+      const out = optionValue(argv, "--doc", path.join(ROOT, "docs/testdata-官方工具对照.md"));
+      writeDoc(results, path.resolve(ROOT, out));
+    }
+    if (reportPath) writeReport(results, path.resolve(reportPath));
+    return;
   }
+
+  // Nothing below this line can run honestly without the reference tool and
+  // the CLI, so say so and stop before writing anything to WORK: a half-filled
+  // results.json reads as "compared, and this is what we saw".
+  const missing = toolsMissing();
+  if (missing.length > 0) {
+    const lines = [
+      "compare_official: 跳过像素对照，缺少依赖：",
+      ...missing.map((m) => `  - ${m.tool}：${m.fix}`),
+    ];
+    let existing = 0;
+    try {
+      existing = readResults().length;
+    } catch {}
+    if (existing > 0) {
+      lines.push(`已有的 ${RESULTS} 未改动（${existing} 条），可继续用 --report / --doc 读取。`);
+    } else {
+      lines.push(`没有可用的 ${RESULTS}，本次未生成任何结果文件。`);
+    }
+    if (skip) {
+      lines.push("HEIC_COMPARE_SKIP=1：按设计跳过，退出码 0。");
+    } else {
+      lines.push("想显式跳过并保留退出码 0：HEIC_COMPARE_SKIP=1（CI 里就是这么用的）。");
+    }
+    const text = lines.join("\n");
+    if (skip) {
+      console.log(text);
+      process.exit(0);
+    }
+    console.error(text);
+    process.exit(2);
+  }
+
   fs.mkdirSync(WORK, { recursive: true });
-  let results = fs.existsSync(RESULTS) ? JSON.parse(fs.readFileSync(RESULTS, "utf8")) : [];
+  const results = readResults();
   const known = new Set(results.map((r) => r.file));
   let files = listImages();
   if (argv.includes("--file")) files = [argv[argv.indexOf("--file") + 1]];
@@ -368,9 +503,10 @@ function main() {
     done++;
     console.log(`  ${r.comparison.kind}${r.comparison.dimsMatch ? ` psnr=${fmt(r.comparison.psnr)}` : ""}`);
   }
-  if (!argv.includes("--no-doc")) {
+  if (!noDoc) {
     writeDoc(results, path.join(ROOT, "docs/testdata-官方工具对照.md"));
   }
+  if (!noDoc || reportPath) writeReport(results, reportPath ? path.resolve(reportPath) : "-");
   console.log(`total ${results.length}/${files.length} written to ${RESULTS}`);
 }
 
