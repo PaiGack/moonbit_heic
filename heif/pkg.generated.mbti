@@ -97,6 +97,7 @@ pub(all) struct HeifFile {
 }
 pub fn HeifFile::alpha_of(Self, Int64) -> Item?
 pub fn HeifFile::describe_item(Self, Int64) -> Result[ImageItem, HeifError]
+pub fn HeifFile::display_image(Self) -> Result[ImageItem, HeifError]
 pub fn HeifFile::grid_info(Self, Int64) -> Result[GridInfo, HeifError]
 pub fn HeifFile::grid_tiles(Self, Int64) -> Result[Array[Int64], HeifError]
 pub fn HeifFile::is_hevc(Self) -> Bool
