@@ -282,7 +282,7 @@ function writeDoc(results, outPath) {
   lines.push("HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conformance/C001.heic --chroma nn --force --no-doc");
   lines.push("```");
   lines.push("");
-  lines.push("原始机器可读结果在 `/tmp/heic-official-compare/results.json`（可通过 `HEIC_COMPARE_WORK` 改路径）。");
+  lines.push(`原始机器可读结果在 \`${RESULTS}\`（可通过 \`HEIC_COMPARE_WORK\` 改路径）。`);
   lines.push("");
   lines.push("## 汇总");
   lines.push("");
@@ -291,7 +291,7 @@ function writeDoc(results, outPath) {
   lines.push("");
   lines.push("### 差异归因（按观察到的现象）");
   lines.push("");
-  lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。`);
+  lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。当前实现已覆盖多 slice / tiles / WPP、4:2:2/4:4:4 与多图层等早前的解码边界，逐文件见下表与 manifest 备注。`);
   lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。");
   lines.push("3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。");
   // Historical diagnosis, kept in step with docs/对齐官方实现方案.md §2.2:
