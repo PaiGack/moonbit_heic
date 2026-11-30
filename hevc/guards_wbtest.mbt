@@ -175,3 +175,14 @@ test "conformance window arithmetic does not wrap Int32" {
   sps.conf_win_right = 8
   assert_eq(sps.cropped_width(), 32)
 }
+
+///|
+test "INT_MAX from ue_nonneg would wrap on +1" {
+  // codeNum 0x7FFFFFFF: 31 zero bits, a one, then 31 zero payload bits.
+  // ue_nonneg() returns INT_MAX; a bare +1 wraps to INT_MIN. The parser now
+  // checks the raw value against the limit before adding one.
+  let bits = b"\x00\x00\x00\x01\x00\x00\x00\x00"
+  let c = GetBits::new(bits)
+  assert_eq(c.ue_nonneg(), 2147483647)
+  assert_true(2147483647 + 1 < 0)
+}

@@ -136,12 +136,15 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
   p.num_extra_slice_header_bits = c.bits(3).reinterpret_as_int()
   p.sign_data_hiding_enabled = c.bit() != 0
   p.cabac_init_present = c.bit() != 0
-  p.num_ref_idx_l0_default_active = c.ue_nonneg() + 1
-  p.num_ref_idx_l1_default_active = c.ue_nonneg() + 1
-  if p.num_ref_idx_l0_default_active > 16 ||
-    p.num_ref_idx_l1_default_active > 16 {
+  // ue_nonneg() may return INT_MAX for a crafted code; +1 would wrap to
+  // INT_MIN and slip past the spec bound. Check the raw value first.
+  let refs_l0 = c.ue_nonneg()
+  let refs_l1 = c.ue_nonneg()
+  if refs_l0 >= 16 || refs_l1 >= 16 {
     raise Invalid
   }
+  p.num_ref_idx_l0_default_active = refs_l0 + 1
+  p.num_ref_idx_l1_default_active = refs_l1 + 1
 
   p.init_qp = c.se() + 26
   p.constrained_intra_pred = c.bit() != 0
@@ -235,10 +238,11 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
       p.chroma_qp_offset_list = c.bit() != 0
       if p.chroma_qp_offset_list {
         p.diff_cu_chroma_qp_offset_depth = c.ue_nonneg()
-        p.chroma_qp_offset_list_len = c.ue_nonneg() + 1
-        if p.chroma_qp_offset_list_len > max_chroma_qp_offsets {
+        let list_len = c.ue_nonneg()
+        if list_len >= max_chroma_qp_offsets {
           raise Invalid
         }
+        p.chroma_qp_offset_list_len = list_len + 1
         for _ in 0..<p.chroma_qp_offset_list_len {
           p.cb_qp_offset_list.push(c.se())
           p.cr_qp_offset_list.push(c.se())

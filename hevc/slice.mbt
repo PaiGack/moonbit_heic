@@ -353,9 +353,18 @@ pub fn parse_slice_header_rbsp(
 
     if h.slice_type.code() != 2 {
       if c.bit() != 0 {
-        h.num_ref_idx_l0_active = c.ue_nonneg() + 1
+        // Check before +1: INT_MAX would wrap to INT_MIN and pass the bound.
+        let n0 = c.ue_nonneg()
+        if n0 >= max_refs {
+          raise Invalid
+        }
+        h.num_ref_idx_l0_active = n0 + 1
         if h.slice_type.code() == 0 {
-          h.num_ref_idx_l1_active = c.ue_nonneg() + 1
+          let n1 = c.ue_nonneg()
+          if n1 >= max_refs {
+            raise Invalid
+          }
+          h.num_ref_idx_l1_active = n1 + 1
         }
       }
 
