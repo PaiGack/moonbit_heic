@@ -64,13 +64,11 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   }
   let picture = decoded.frame
   let frame = picture.frame
-  // Declared colour wins; otherwise every picture is read with the decoder's
-  // default (BT.709 limited range, see `ColorDescription::default`). The
-  // bitstream VUI is deliberately not consulted for that fallback: a
-  // `colr`-less file does not declare its colour, and an encoder's VUI is not
-  // a declaration. For the reference decoder's own 8-bit output the VUI
-  // happens to say the same thing as the default, so this only matters for
-  // the streams where it does not — and there the declared value wins anyway.
+  // A container `nclx` declaration wins. Otherwise use an explicit VUI
+  // colour description from the coded picture: libheif does, and Issue 487
+  // declares BT.601 full range that way. When neither declares colour, keep
+  // the measured BT.709 limited default; unspecified VUI values are not a
+  // declaration and must not disturb the ordinary conformance files.
   let desc = if item.color.has_nclx {
     @color.ColorDescription::new(
       item.color.matrix,
@@ -78,7 +76,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       item.color.full_range,
     )
   } else {
-    @color.ColorDescription::default()
+    match decoded.color {
+      Some(c) => c
+      None => @color.ColorDescription::default()
+    }
   }
   let crop_rect = match item.aperture {
     None => None
@@ -230,6 +231,7 @@ priv struct DecodedFrame {
 priv struct DecodedGrid {
   frame : DecodedFrame
   tiles : Array[DecodedFrame]
+  color : @color.ColorDescription?
 }
 
 ///|
@@ -262,11 +264,12 @@ fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
 
 ///|
 /// Decode one `hvc1` item, carrying its conformance/clap rectangle into the
-/// caller so a grid can place exactly the samples the item declares.
+/// caller so a grid can place exactly the samples the item declares, plus the
+/// VUI colour description when the stream explicitly has one.
 fn decode_grid_tile(
   file : @heif.HeifFile,
   item_id : Int64,
-) -> Result[DecodedFrame, ConvertError] {
+) -> Result[(DecodedFrame, @color.ColorDescription?), ConvertError] {
   let it = match file.describe_item(item_id) {
     Ok(it) => it
     Err(@heif.Unsupported) =>
@@ -338,7 +341,21 @@ fn decode_grid_tile(
     y + h > frame.height {
     return Err(Decode("tile rectangle leaves the decoded picture"))
   }
-  Ok({ frame, x, y, width: w, height: h, })
+  let stream_color = if au.sps.matrix_coefficients == 2 ||
+    !@color.transfer_is_identity(au.sps.transfer_characteristics) {
+    // An unspecified matrix or a non-identity transfer is not a colour
+    // declaration libheif can act on; keep the decoder default instead.
+    None
+  } else {
+    Some(
+      @color.ColorDescription::new(
+        au.sps.matrix_coefficients,
+        au.sps.transfer_characteristics,
+        au.sps.full_range,
+      ),
+    )
+  }
+  Ok(({ frame, x, y, width: w, height: h, }, stream_color))
 }
 
 ///|
@@ -347,7 +364,7 @@ fn decode_single_item(
   item_id : Int64,
 ) -> Result[DecodedGrid, ConvertError] {
   match decode_grid_tile(file, item_id) {
-    Ok(tile) => Ok({ frame: tile, tiles: [], })
+    Ok((tile, color)) => Ok({ frame: tile, tiles: [], color, })
     Err(err) => Err(err)
   }
 }
@@ -366,9 +383,15 @@ fn decode_grid(
     return Err(Decode("grid has no tiles"))
   }
   let tiles : Array[DecodedFrame] = []
+  let mut stream_color : @color.ColorDescription? = None
   for id in item.tiles {
     match decode_grid_tile(file, id) {
-      Ok(t) => tiles.push(t)
+      Ok((t, c)) => {
+        tiles.push(t)
+        if stream_color is None {
+          stream_color = c
+        }
+      }
       Err(err) => return Err(err)
     }
   }
@@ -396,6 +419,7 @@ fn decode_grid(
       height: stitched.height,
     },
     tiles,
+    color: stream_color,
   })
 }
 
@@ -415,9 +439,15 @@ fn decode_iovl(
     return Err(Decode("overlay has no input images"))
   }
   let tiles : Array[DecodedFrame] = []
+  let mut stream_color : @color.ColorDescription? = None
   for id in item.tiles {
     match decode_grid_tile(file, id) {
-      Ok(t) => tiles.push(t)
+      Ok((t, c)) => {
+        tiles.push(t)
+        if stream_color is None {
+          stream_color = c
+        }
+      }
       Err(err) => return Err(err)
     }
   }
@@ -445,6 +475,7 @@ fn decode_iovl(
       height: stitched.height,
     },
     tiles,
+    color: stream_color,
   })
 }
 
@@ -472,7 +503,7 @@ fn decode_grid_alpha(
       Some(a) => a.id
     }
     let tile = match decode_grid_tile(file, id) {
-      Ok(t) => t
+      Ok((t, _)) => t
       Err(err) => return Err(err)
     }
     let color = color_tiles[i]

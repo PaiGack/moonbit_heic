@@ -79,6 +79,21 @@ test "vui video_signal_type lands on the colour description" {
 }
 
 ///|
+/// Issue 487's grid tiles declare BT.601 full range (matrix 6, transfer 6)
+/// in the SPS VUI. The container has no `colr`, and libheif honours that
+/// declaration: reading the samples as BT.709 limited cost ~15 dB. Keep a
+/// real tile's SPS bytes here so a change to VUI parsing cannot silently
+/// turn this file back into a low-PSNR outlier.
+test "Issue 487 tile SPS declares full-range BT.601" {
+  let sps = b"\x42\x01\x01\x01\x60\x00\x00\x03\x00\x00\x03\x00\x00\x03\x00\x00\x03\x00\x78\xa0\x04\x02\x00\x80\x5a\x3d\x2b\xb2\x5b\xc0\x1b\x82\x83\x03\x00\x40"
+  let s = @hevc.parse_sps(sps)
+  assert_true(s.full_range)
+  assert_eq(s.colour_primaries, 5)
+  assert_eq(s.transfer_characteristics, 6)
+  assert_eq(s.matrix_coefficients, 6)
+}
+
+///|
 /// The same SPS with `video_signal_type` absent: the description stays at the
 /// "unspecified" E.3.1 infers, which is 2 in all three fields.
 test "an absent video_signal_type leaves the description unspecified" {
