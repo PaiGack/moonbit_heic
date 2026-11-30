@@ -361,3 +361,10 @@ test "the 601 integer path keys off the declared matrix, not the weights" {
     yuv601_full_range_reference(100, 60, 200),
   )
 }
+
+///|
+test "plane16_to_8 scales deep samples to their own depth" {
+  // 10-bit samples stored big-endian: 0, 512 (half), 1023 (full).
+  let data = b"\x00\x00\x02\x00\x03\xff"
+  assert_eq(@color.plane16_to_8(data, 10).to_array(), [0, 128, 255])
+}

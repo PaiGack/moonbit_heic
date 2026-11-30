@@ -167,10 +167,34 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
           Some(alpha_downconvert(a.data, a.bit_depth))
         }
     }
+    // A deep frame stores big-endian 16-bit samples; the 8-bit colour path
+    // expects one byte per sample. Down-convert here rather than handing it
+    // the high bytes of the 16-bit plane.
+    let y8 = if deep {
+      @color.plane16_to_8(Bytes::from_array(frame.y), frame.bit_depth_luma) catch {
+        _ => return Err(Decode("luma down-conversion failed"))
+      }
+    } else {
+      Bytes::from_array(frame.y)
+    }
+    let u8 = if deep {
+      @color.plane16_to_8(Bytes::from_array(frame.u), frame.bit_depth_chroma) catch {
+        _ => return Err(Decode("chroma down-conversion failed"))
+      }
+    } else {
+      Bytes::from_array(frame.u)
+    }
+    let v8 = if deep {
+      @color.plane16_to_8(Bytes::from_array(frame.v), frame.bit_depth_chroma) catch {
+        _ => return Err(Decode("chroma down-conversion failed"))
+      }
+    } else {
+      Bytes::from_array(frame.v)
+    }
     let input : @image.RenderInput = {
-      y: Bytes::from_array(frame.y),
-      u: Bytes::from_array(frame.u),
-      v: Bytes::from_array(frame.v),
+      y: y8,
+      u: u8,
+      v: v8,
       width: frame.width,
       height: frame.height,
       sub_sampling_x: frame.sub_sampling_x,

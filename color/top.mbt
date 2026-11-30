@@ -675,3 +675,22 @@ pub fn Rgba16::to_rgba8(self : Rgba16) -> Rgba8 raise ColorError {
   }
   { width: self.width, height: self.height, data: Bytes::from_array(out), }
 }
+
+///|
+/// Down-convert a big-endian 16-bit sample plane to 8 bits by rounding to
+/// the source sample's own depth. Used by the CLI's `--8bit` path: a deep
+/// frame carries two bytes per sample, so handing those bytes directly to
+/// `yuv420p_to_rgba8` reads the high byte of the first N samples instead of
+/// the N samples themselves.
+pub fn plane16_to_8(data : Bytes, bit_depth : Int32) -> Bytes raise ColorError {
+  if bit_depth < 9 || bit_depth > 16 || data.length() % 2 != 0 {
+    raise InvalidGeometry
+  }
+  let max_v : Int64 = (1L << bit_depth) - 1L
+  let out = FixedArray::make(data.length() / 2, b'\x00')
+  for i in 0..<out.length() {
+    let v = (data[i * 2].to_int64() << 8) | data[i * 2 + 1].to_int64()
+    out[i] = round_div(v * 255L, max_v).to_byte()
+  }
+  Bytes::from_array(out)
+}
