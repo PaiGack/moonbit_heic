@@ -67,8 +67,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   // A container `nclx` declaration wins. Otherwise use an explicit VUI
   // colour description from the coded picture: libheif does, and Issue 487
   // declares BT.601 full range that way. When neither declares colour, keep
-  // the measured BT.709 limited default; unspecified VUI values are not a
-  // declaration and must not disturb the ordinary conformance files.
+  // the measured BT.709 limited default; an unspecified transfer is not a
+  // declaration and must not disturb the ordinary conformance files. A VUI
+  // with an unspecified matrix but `video_full_range_flag=1` still carries
+  // the range over (see decode_grid_tile).
   let desc = if item.color.has_nclx {
     @color.ColorDescription::new(
       item.color.matrix,
@@ -378,21 +380,38 @@ fn decode_grid_tile(
     y + h > frame.height {
     return Err(Decode("tile rectangle leaves the decoded picture"))
   }
-  let stream_color = if au.sps.matrix_coefficients == 2 ||
-    !@color.transfer_is_identity(au.sps.transfer_characteristics) {
-    // An unspecified matrix or a non-identity transfer is not a colour
-    // declaration libheif can act on; keep the decoder default instead.
-    None
-  } else {
-    Some(
-      @color.ColorDescription::new(
-        au.sps.matrix_coefficients,
-        au.sps.transfer_characteristics,
-        au.sps.full_range,
-      ),
-    )
-  }
+  let stream_color = vui_color_description(
+    au.sps.matrix_coefficients,
+    au.sps.transfer_characteristics,
+    au.sps.full_range,
+  )
   Ok(({ frame, x, y, width: w, height: h, }, stream_color))
+}
+
+///|
+/// Build a colour description from a tile's SPS VUI fields.
+///
+/// A non-identity transfer is not a colour declaration libheif can act on in
+/// this pipeline, so the caller keeps its default instead. Otherwise an
+/// explicit VUI is honoured. The one exception is `matrix_coefficients = 2`
+/// (unspecified), which cannot build a transform: the default matrix is used
+/// instead, but `video_full_range_flag` is independent of the matrix and is
+/// still carried over. IMG_1034 declares matrix=2/full-range=1; dropping the
+/// flag would feed full-range samples through the limited-range expansion and
+/// cost ~16 dB.
+fn vui_color_description(
+  matrix : Int32,
+  transfer : Int32,
+  full_range : Bool,
+) -> @color.ColorDescription? {
+  if !@color.transfer_is_identity(transfer) {
+    None
+  } else if matrix == 2 {
+    let d = @color.ColorDescription::default()
+    Some(@color.ColorDescription::new(d.matrix, d.transfer, full_range))
+  } else {
+    Some(@color.ColorDescription::new(matrix, transfer, full_range))
+  }
 }
 
 ///|
