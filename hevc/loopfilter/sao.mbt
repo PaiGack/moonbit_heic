@@ -237,6 +237,14 @@ fn sao_frame_impl(
               }
             } else {
               for q in xx..<run {
+                // Edge SAO must not read across a closed tile/slice boundary.
+                // The edge-sample path checks edge_ok; the interior run path
+                // did not, so samples just inside a tile could use neighbours
+                // from the adjoining tile.
+                if !edge_ok(q * sw, y * sh, (q + a0) * sw, (y + a1) * sh) ||
+                  !edge_ok(q * sw, y * sh, (q + b0) * sw, (y + b1) * sh) {
+                  continue
+                }
                 let v = src[y * stride + q]
                 let va = src[(y + a1) * stride + q + a0]
                 let vb = src[(y + b1) * stride + q + b0]
