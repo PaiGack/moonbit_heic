@@ -10,3 +10,5 @@ scripts/e2e/report.json
 # IDE trash from deleted scratch files
 .Trash-0/
 tmp*
+testdata-convert/
+.claude/worktrees/

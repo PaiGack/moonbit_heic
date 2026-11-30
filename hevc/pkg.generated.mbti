@@ -18,6 +18,8 @@ pub fn more_rbsp_data(Bytes, Int32) -> Bool
 
 pub fn parse_access_unit(Bytes, Array[Bytes], Int32, Bool) -> AccessUnit raise
 
+pub fn parse_base_layer_access_unit(Bytes, Array[Bytes], Int32, Bool) -> AccessUnit raise
+
 pub fn parse_nal(Bytes) -> NALUnit?
 
 pub fn parse_pps(Bytes) -> PPS raise
@@ -62,6 +64,10 @@ pub fn ue_seq(Bytes, Int32) -> Array[UInt32]
 pub suberror Invalid
 
 pub suberror Unsupported
+
+pub suberror UnsupportedLayer {
+  UnsupportedLayer(nuh_layer_id~ : Int32)
+}
 
 pub suberror UnsupportedProfile {
   UnsupportedProfile(profile_idc~ : Int32, chroma_format_idc~ : Int32, bit_depth_luma~ : Int32)

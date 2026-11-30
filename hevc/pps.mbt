@@ -247,7 +247,14 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
     if p.cross_component_prediction {
       raise Unsupported
     }
-    if multilayer_extension || extension_3d || scc_extension {
+    // See parse_sps_rbsp: the base layer's PPS also carries the multilayer
+    // extension flag, whose syntax comes after everything this decoder uses.
+    // Skipping it is how we display the base layer of a layered item; 3D and
+    // SCC extensions can change base-layer samples and stay refused.
+    if multilayer_extension {
+      unparsed = true
+    }
+    if extension_3d || scc_extension {
       raise Unsupported
     }
   }

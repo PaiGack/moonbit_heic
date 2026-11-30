@@ -101,6 +101,11 @@ fn known_property(typ : BoxType) -> Bool {
   match typ {
     "ispe" | "hvcC" | "pixi" | "auxC" | "irot" | "imir" | "clap" | "colr" =>
       true
+    // `rref` lists reference types a reader must support; it is informative
+    // about the references and does not change how the picture is decoded.
+    // An essential association to it must not mark the item unsupported.
+    // (The references themselves are still checked where they are consumed.)
+    "rref" => true
     _ => false
   }
 }

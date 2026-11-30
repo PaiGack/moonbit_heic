@@ -61,3 +61,76 @@ test "iovl reads background and signed offsets in reference order" {
   assert_eq(o.background, [1, 2, 3, 4])
   assert_eq(o.offsets, [(10L, -20L), (-5L, 7L)])
 }
+
+///|
+test "known_property accepts rref as an informative required-reference list" {
+  // `rref` says which reference types a reader must support; it does not
+  // change how the picture is decoded, so an essential association to it must
+  // not mark the item unsupported (C044's primary item carries one).
+  assert_true(known_property("rref"))
+  assert_false(known_property("pred"))
+}
+
+///|
+test "an iden derived image is not a top-level display candidate" {
+  let coded : Item = {
+    id: 1L,
+    typ: "hvc1",
+    content_type: "",
+    extents: [],
+    construction: 0,
+    base_offset: 0L,
+    props: [],
+    unsupported: false,
+  }
+  let derived : Item = { ..coded, id: 2L, typ: "iden", }
+  let file : HeifFile = {
+    ftyp: None,
+    meta: {
+      primary: 2L,
+      order: [1L, 2L],
+      items: Map([(1L, coded), (2L, derived)]),
+      props: [],
+      refs: [{ typ: "dimg", from: 2L, to: [1L], }],
+      idat: b"",
+    },
+    data: b"",
+  }
+  // `pitm` names the derived item, but conversion must reach the coded image
+  // behind it; the literal primary reading is unchanged.
+  assert_false(file.is_top_level_item(2L))
+  assert_true(file.is_top_level_item(1L))
+  // Describe still rejects the derived item for callers that insist on it,
+  // because a bare `iden` has no coded payload to hand a decoder.
+  assert_true(file.describe_item(2L) is Err(Invalid))
+}
+
+///|
+test "an item with a pred reference is not a standalone display candidate" {
+  let coded : Item = {
+    id: 1L,
+    typ: "hvc1",
+    content_type: "",
+    extents: [],
+    construction: 0,
+    base_offset: 0L,
+    props: [],
+    unsupported: false,
+  }
+  let predicted : Item = { ..coded, id: 2L, }
+  let file : HeifFile = {
+    ftyp: None,
+    meta: {
+      primary: 2L,
+      order: [1L, 2L],
+      items: Map([(1L, coded), (2L, predicted)]),
+      props: [],
+      // `pred` from 2 to 1: item 2's pixels depend on item 1's decoded pixels.
+      refs: [{ typ: "pred", from: 2L, to: [1L], }],
+      idat: b"",
+    },
+    data: b"",
+  }
+  assert_false(file.is_top_level_item(2L))
+  assert_true(file.is_top_level_item(1L))
+}

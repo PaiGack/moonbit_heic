@@ -107,6 +107,81 @@ test "a stream with no parameter sets is refused" {
 }
 
 ///|
+/// A layered stream's enhancement NAL must be refused precisely by the strict
+/// entry point, instead of being mixed into the base-layer picture.
+test "an enhancement layer NAL is refused with UnsupportedLayer" {
+  let nals = @hevc.split_annex_b(ctu64)
+  let sets = [
+    @hevc.marshal_nal(nals[0]),
+    @hevc.marshal_nal(nals[1]),
+    @hevc.marshal_nal(nals[2]),
+  ]
+  let base = nals[3]
+  let enhanced = { ..base, layer_id: 1, }
+  let payload = @hevc.marshal_hvcc([base, enhanced], 4).unwrap()
+  let refused = try {
+    ignore(@hevc.parse_access_unit(payload, sets, 4, false))
+    false
+  } catch {
+    @hevc.UnsupportedLayer(nuh_layer_id~) => nuh_layer_id == 1
+    _ => false
+  }
+  assert_true(refused)
+}
+
+///|
+/// The base-layer entry point skips the enhancement NAL and decodes the layer-0
+/// picture. This is the product decision behind layered HEIC display, not
+/// scalable HEVC support: the enhancement layer is ignored entirely.
+test "base-layer extraction skips an enhancement layer NAL" {
+  let nals = @hevc.split_annex_b(ctu64)
+  let sets = [
+    @hevc.marshal_nal(nals[0]),
+    @hevc.marshal_nal(nals[1]),
+    @hevc.marshal_nal(nals[2]),
+  ]
+  let base = nals[3]
+  let enhanced = { ..base, layer_id: 1, }
+  // Put the enhancement NAL first: the layer filter must select by layer_id,
+  // not by position in the stream.
+  let payload = @hevc.marshal_hvcc([enhanced, base], 4).unwrap()
+  let au = @hevc.parse_base_layer_access_unit(payload, sets, 4, false)
+  assert_eq(au.slices.length(), 1)
+  assert_eq(au.slices[0].nal.layer_id, 0)
+}
+
+///|
+/// A layered item's hvcC can list a higher-layer SPS/PPS beside the layer-0
+/// sets. The strict entry point must reject that too; base-layer extraction
+/// must skip it and keep the layer-0 geometry.
+test "a higher-layer parameter set is refused strictly, skipped for base layer" {
+  let nals = @hevc.split_annex_b(ctu64)
+  let enhanced_sps = { ..nals[1], layer_id: 2, }
+  let enhanced_pps = { ..nals[2], layer_id: 2, }
+  let sets = [
+    @hevc.marshal_nal(nals[0]),
+    @hevc.marshal_nal(nals[1]),
+    @hevc.marshal_nal(nals[2]),
+    @hevc.marshal_nal(enhanced_sps),
+    @hevc.marshal_nal(enhanced_pps),
+  ]
+  let payload = @hevc.marshal_hvcc([nals[3]], 4).unwrap()
+  let refused = try {
+    ignore(@hevc.parse_access_unit(payload, sets, 4, false))
+    false
+  } catch {
+    @hevc.UnsupportedLayer(nuh_layer_id~) => nuh_layer_id == 2
+    _ => false
+  }
+  assert_true(refused)
+
+  let au = @hevc.parse_base_layer_access_unit(payload, sets, 4, false)
+  assert_eq(au.sps.pic_width_in_luma_samples, 128)
+  assert_eq(au.slices.length(), 1)
+  assert_eq(au.slices[0].nal.layer_id, 0)
+}
+
+///|
 test "a slice with fewer bytes than a header is refused rather than read past" {
   let nals = @hevc.split_annex_b(ctu64)
   let sets = [

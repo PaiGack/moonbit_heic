@@ -104,12 +104,61 @@ pub fn HevcParams::split(
 /// `payload` is the item's bytes as `iloc` addresses them; `param_sets` and
 /// `length_size` are what the item's `hvcC` record lists, empty when the
 /// payload carries the sets itself.
+///
+/// This is the strict entry point: a NAL with `nuh_layer_id > 0` is an
+/// enhancement layer and is refused with `UnsupportedLayer`. Callers that
+/// want to display the base layer of a layered item must use
+/// `parse_base_layer_access_unit` explicitly.
 pub fn parse_access_unit(
   payload : Bytes,
   param_sets : Array[Bytes],
   length_size : Int32,
   annex_b : Bool,
 ) -> AccessUnit raise Error {
+  parse_access_unit_impl(payload, param_sets, length_size, annex_b, false)
+}
+
+///|
+/// Parses the layer-0 picture of a layered HEVC item.
+///
+/// Product decision: a layered HEVC file can carry an ordinary base-layer I
+/// frame in `nuh_layer_id == 0` NALs and enhancement data in higher layers.
+/// We display the base layer rather than implement scalable HEVC. Enhancement
+/// layer NALs (VCL and non-VCL, including SEI) and parameter sets belonging to
+/// a higher layer are skipped. A higher layer in `param_sets` is fine; the
+/// layer-0 SPS/PPS are the ones that describe the picture we decode.
+///
+/// The SPS/PPS of a layered stream may carry `sps_multilayer_extension_flag`
+/// / `pps_multilayer_extension_flag`. Those flags only add syntax *after* the
+/// ordinary parameter set fields the decoder needs; `parse_sps_rbsp` /
+/// `parse_pps_rbsp` walk the extension and ignore its payload, so the geometry,
+/// bit depth and VUI of the base layer still parse.
+pub fn parse_base_layer_access_unit(
+  payload : Bytes,
+  param_sets : Array[Bytes],
+  length_size : Int32,
+  annex_b : Bool,
+) -> AccessUnit raise Error {
+  parse_access_unit_impl(payload, param_sets, length_size, annex_b, true)
+}
+
+///|
+fn parse_access_unit_impl(
+  payload : Bytes,
+  param_sets : Array[Bytes],
+  length_size : Int32,
+  annex_b : Bool,
+  base_layer_only : Bool,
+) -> AccessUnit raise Error {
+  // Check the parameter sets first: a layered item's hvcC can include VPS/SPS/
+  // PPS of enhancement layers, and the precise refusal must see them too.
+  for set in param_sets {
+    match parse_nal(set) {
+      Some(n) => check_layer(n, base_layer_only)
+      None => ()
+    }
+  }
+
   let params = if param_sets.length() > 0 {
     // The record lists VPS, SPS, PPS each as a whole NAL unit, and the item
     // payload is the slice data framed the same way.
@@ -120,11 +169,13 @@ pub fn parse_access_unit(
       match parse_nal(set) {
         None => raise Invalid
         Some(n) =>
-          match n.nal_type() {
-            Some(Vps) => vps = Some(n.rbsp)
-            Some(Sps) => sps = Some(n.rbsp)
-            Some(Pps) => pps = Some(n.rbsp)
-            _ => ()
+          if n.layer_id == 0 {
+            match n.nal_type() {
+              Some(Vps) => vps = Some(n.rbsp)
+              Some(Sps) => sps = Some(n.rbsp)
+              Some(Pps) => pps = Some(n.rbsp)
+              _ => ()
+            }
           }
       }
     }
@@ -158,6 +209,10 @@ pub fn parse_access_unit(
     split_hvcc(params.rest, length_size)
   }
   for n in nals {
+    check_layer(n, base_layer_only)
+    if base_layer_only && n.layer_id != 0 {
+      continue
+    }
     match n.nal_type() {
       Some(t) =>
         if t.is_vcl() {
@@ -177,4 +232,13 @@ pub fn parse_access_unit(
   }
 
   { vps, sps, pps, slices, other, }
+}
+
+///|
+/// Enforces the layer policy: strict callers refuse an enhancement layer,
+/// base-layer callers skip it.
+fn check_layer(n : NALUnit, base_layer_only : Bool) -> Unit raise Error {
+  if !base_layer_only && n.layer_id > 0 {
+    raise UnsupportedLayer(nuh_layer_id=n.layer_id)
+  }
 }

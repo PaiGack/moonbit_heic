@@ -287,17 +287,37 @@ fn decode_grid_tile(
     Ok(_) => ()
     Err(err) => return Err(err)
   }
-  let au = @hevc.parse_access_unit(
-    it.payload,
-    cfg.param_sets,
-    cfg.length_size,
-    false,
-  ) catch {
+  // A layered HEVC item (`lhv1` / `lhvC`) carries the same base-layer picture
+  // as its `hvc1` alternate. Display layer 0 and ignore enhancement NALs; the
+  // strict parser would refuse those with `UnsupportedLayer`. This is a
+  // product decision, not scalable HEVC decoding.
+  let layered = file.is_layered_hevc_item(item_id)
+  let au = try {
+    if layered {
+      @hevc.parse_base_layer_access_unit(
+        it.payload,
+        cfg.param_sets,
+        cfg.length_size,
+        false,
+      )
+    } else {
+      @hevc.parse_access_unit(
+        it.payload,
+        cfg.param_sets,
+        cfg.length_size,
+        false,
+      )
+    }
+  } catch {
     @hevc.UnsupportedProfile(profile_idc~, chroma_format_idc~, bit_depth_luma~) =>
       return Err(
         Unsupported(
           "unsupported profile (idc=\{profile_idc}, chroma=\{chroma_format_idc}, depth=\{bit_depth_luma})",
         ),
+      )
+    @hevc.UnsupportedLayer(nuh_layer_id~) =>
+      return Err(
+        Unsupported("enhancement layer \{nuh_layer_id} is not supported"),
       )
     _ => return Err(Decode("cannot parse the HEVC access unit"))
   }

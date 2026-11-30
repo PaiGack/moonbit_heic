@@ -51,6 +51,40 @@ pub(all) struct ImageItem {
 }
 
 ///|
+/// Whether an item is a layered HEVC picture.
+///
+/// A layered item carries an `lhvC` configuration (and its `infe` type is
+/// `lhv1`), while its alternate plain `hvc1` item carries `hvcC`. Both refer
+/// to the same `iloc` payload: the `hvc1` item is the base layer the official
+/// tool prints. We detect layering from the property box, because the primary
+/// item of a layered file is often the plain `hvc1` alternate, which can also
+/// appear as the item the conversion pipeline decodes.
+///
+/// Only item types are checked here; the decoder itself decides whether to
+/// display layer 0 when it sees higher-layer NALs in the payload.
+pub fn HeifFile::is_layered_hevc_item(self : HeifFile, item_id : Int64) -> Bool {
+  // The `altr` group tying the `hvc1` and `lhv1` alternatives together is not
+  // parsed here, so detect layering from any item in the file: a layered HEIC
+  // contains an `lhv1` item with an `lhvC` configuration. The `hvc1` alternate
+  // shares the same `iloc` payload, which is what `item_id` decodes.
+  if self.meta.items.get(item_id) is None {
+    return false
+  }
+  for id in self.meta.order {
+    match self.meta.items.get(id) {
+      None => ()
+      Some(it) =>
+        if it.typ == "lhv1" || it.typ == "lhvc" {
+          return true
+        } else if self.meta.prop(it, "lhvC") is Some(_) {
+          return true
+        }
+    }
+  }
+  false
+}
+
+///|
 /// The item's size the way the file states it, aperture applied.
 #warnings("-result_error_return")
 fn HeifFile::item_size(
@@ -398,11 +432,19 @@ pub fn HeifFile::primary_image(self : HeifFile) -> Result[ImageItem, HeifError] 
 /// first. A thumbnail or an alpha plane is never that picture — it is a part
 /// of another item, shown at the wrong size or with the wrong channels.
 ///
+/// A derived `iden` item is not a picture of its own either: it is an
+/// identity transformation of its `dimg` source with optional crop/rotation
+/// properties, and this port has no derived-image render path. An item with a
+/// `pred` reference likewise depends on another item's decoded pixels, which
+/// this port cannot apply. Such items are skipped; a file whose only picture
+/// is one of them gets an accurate error rather than a silently mis-oriented
+/// image.
+///
 /// `pitm` still wins whenever it is a picture of its own, so a file that
 /// declares its subject keeps it. When it names a thumbnail (C005's `pitm` is
-/// a 128x72 preview) or is missing, the first displayable item stands in.
-/// `primary_image` keeps the literal `pitm` reading for `heicinfo`; this is
-/// the reading the conversion entry wants.
+/// a 128x72 preview), an `iden`, or is missing, the first displayable coded
+/// image stands in. `primary_image` keeps the literal `pitm` reading for
+/// `heicinfo`; this is the reading the conversion entry wants.
 #warnings("-result_error_return")
 pub fn HeifFile::display_image(self : HeifFile) -> Result[ImageItem, HeifError] {
   let prim = self.meta.primary
@@ -419,9 +461,18 @@ pub fn HeifFile::display_image(self : HeifFile) -> Result[ImageItem, HeifError] 
 
 ///|
 /// Whether the item is a picture in its own right: present, and not a
-/// thumbnail or an auxiliary plane of another item.
+/// thumbnail, an auxiliary plane, or an `iden` derived image.
+///
+/// An `iden` item is an identity transform of a `dimg` source with optional
+/// crop/rotation properties. This port has no derived-image render path, so
+/// treating one as a standalone coded picture would silently ignore its
+/// transform. It is skipped the same way a thumbnail is.
 fn HeifFile::is_top_level_item(self : HeifFile, id : Int64) -> Bool {
-  if self.meta.items.get(id) is None {
+  let it = match self.meta.items.get(id) {
+    None => return false
+    Some(it) => it
+  }
+  if it.typ == "iden" {
     return false
   }
   for r in self.meta.refs {
@@ -436,11 +487,12 @@ fn HeifFile::is_top_level_item(self : HeifFile, id : Int64) -> Bool {
 /// The relations that mark an item as display-only rather than a picture of
 /// its own.
 ///
-/// `thmb` runs from a thumbnail to the picture it depicts and `auxl` from an
-/// auxiliary plane (alpha, depth, gain map) to the picture it belongs to:
-/// both ends describe one picture, and the source is the part no viewer shows
-/// on its own. `dimg` is deliberately not one of them — a grid tile or an
-/// overlay layer is a complete picture, so `pitm` may name one.
+/// `thmb` runs from a thumbnail to the picture it depicts, `auxl` from an
+/// auxiliary plane (alpha, depth, gain map) to the picture it belongs to, and
+/// `pred` from an image predicted from another one to its reference: in all
+/// three the source is a part no viewer shows on its own. `dimg` is
+/// deliberately not one of them — a grid tile or an overlay layer is a
+/// complete picture, so `pitm` may name one.
 fn is_display_only(typ : BoxType) -> Bool {
-  typ == "thmb" || typ == "auxl"
+  typ == "thmb" || typ == "auxl" || typ == "pred"
 }

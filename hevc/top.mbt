@@ -7,6 +7,19 @@ pub suberror Invalid
 pub suberror Unsupported
 
 ///|
+/// Error of an access unit that carries an enhancement layer.
+///
+/// Scalable / multiview HEVC is not implemented. `layer_id` names the layer a
+/// NAL belongs to (7.4.1); only layer 0 is the ordinary base-layer picture this
+/// port can decode. An enhancement layer is not silently decoded as base —
+/// the caller decides whether to display the base layer by filtering before
+/// the access unit reaches here.
+pub suberror UnsupportedLayer {
+  /// The smallest `nuh_layer_id` above zero found in the access unit.
+  UnsupportedLayer(nuh_layer_id~ : Int32)
+}
+
+///|
 /// Error of a bitstream outside the profiles this port decodes: Main,
 /// Main 10, Main Still Picture and Range Extensions in 4:2:0, 8..16 bit.
 ///

@@ -383,7 +383,17 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     if s.extended_precision {
       raise Unsupported
     }
-    if multilayer_extension || extension_3d || scc_extension {
+    // A layered stream sets `sps_multilayer_extension_flag` on its layer-0
+    // SPS as well. The multilayer extension syntax comes after every ordinary
+    // SPS field (geometry, bit depth, VUI) that the base-layer decoder needs.
+    // We skip it — decoding the base layer is a product decision, not scalable
+    // HEVC support — and mark the extension as unparsed so the trailing check
+    // does not demand that the skipped bits be absent. 3D and SCC extensions
+    // are still refused: unlike this one, they can change base-layer samples.
+    if multilayer_extension {
+      unparsed = true
+    }
+    if extension_3d || scc_extension {
       raise Unsupported
     }
   }
