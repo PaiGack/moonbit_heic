@@ -1,7 +1,7 @@
 <!-- 由 node scripts/compare_official.mjs 生成；差异归因第 3、4 条与分组说明是手写补的，重跑时保留在本脚本里 -->
 # testdata 图片：官方 libheif 与本项目 heic2png 逐一对照
 
-生成时间：2026-11-30T03:37:57.630Z
+生成时间：2026-11-30T08:08:35.225Z
 
 ## 对照方法
 
@@ -38,12 +38,12 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 
 ## 汇总
 
-共 77 个文件：两侧都出图 33，仅官方出图 28，仅本项目出图 0，两侧都失败 16。
-两侧都出图且几何一致 33 张，其中 RGB 完全相同 2 张，PSNR ≥ 45 dB 0 张，PSNR < 45 dB 33 张；几何不一致 0 张；官方输出多张顶层图的文件 29 个。
+共 77 个文件：两侧都出图 61，仅官方出图 0，仅本项目出图 0，两侧都失败 16。
+两侧都出图且几何一致 60 张，其中 RGB 完全相同 6 张，PSNR ≥ 45 dB 3 张，PSNR < 45 dB 57 张；几何不一致 1 张；官方输出多张顶层图的文件 29 个。
 
 ### 差异归因（按观察到的现象）
 
-1. **能力边界**：28 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
+1. **能力边界**：0 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
 2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。
 3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。
 4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。复测后 C042 为 42.13 dB，Issue 487 因 SPS VUI 的 BT.601 full-range 声明被尊重而与官方逐像素一致；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。
@@ -59,14 +59,14 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | 文件 | 清单预期 | 官方 | 本项目 | 官方张数 | 尺寸 | PSNR (dB) | MAE | 最大差 | 差异像素 | 备注 |
 |---|---|---|---|---:|---|---:|---:|---:|---:|---|
 | camera/cheers_1440x960.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1440×960 | 39.13 | 1.96 | 29 | 99.7% |  |
-| camera/exif-at-eof.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/exif-at-eof.heic: multi-slice / tiles / WPP are not implemented |
+| camera/exif-at-eof.heic | 2 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% | multi-slice / tiles / WPP are not implemented |
 | camera/IllegalArgumentException.HeifReader.processBoxes.heif | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: Could not read HEIF/AVIF file: Invalid input: Unexpected end of file；项目: heic2png: camera/IllegalArgumentException.HeifReader.processBoxes.heif |
-| camera/IMG_1034.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_1034.heic: multi-slice / tiles / WPP are not implemented |
-| camera/IMG_2927.HEIC | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_2927.HEIC: multi-slice / tiles / WPP are not implemented |
-| camera/IMG_2928.HEIC | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_2928.HEIC: multi-slice / tiles / WPP are not implemented |
-| camera/IMG_2929.HEIC | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_2929.HEIC: multi-slice / tiles / WPP are not implemented |
-| camera/Issue 263 dotnet.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/Issue 263 dotnet.heic: multi-slice / tiles / WPP are not implemented |
-| camera/Issue 437 (dotnet).heic | 0 | ✅ 0 | ✅ 0 | 1 | 4000×1848 | — | 0.00 | 0 | 0.0% |  |
+| camera/IMG_1034.heic | 2 | ✅ 0 | ✅ 0 | 1 | 4032×3024 | 28.52 | 7.94 | 33 | 97.0% | multi-slice / tiles / WPP are not implemented |
+| camera/IMG_2927.HEIC | 2 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% | multi-slice / tiles / WPP are not implemented |
+| camera/IMG_2928.HEIC | 2 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% | multi-slice / tiles / WPP are not implemented |
+| camera/IMG_2929.HEIC | 2 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% | multi-slice / tiles / WPP are not implemented |
+| camera/Issue 263 dotnet.heic | 2 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | 77.61 | 0.00 | 4 | 0.1% | multi-slice / tiles / WPP are not implemented |
+| camera/Issue 437 (dotnet).heic | 0 | ✅ 0 | ✅ 0 | 1 | 4000×1848 | ∞ | 0.00 | 0 | 0.0% |  |
 | camera/Issue 487.heic | 0 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% |  |
 | camera/NegativeArraySizeException.HeifReader.processBoxes.heif | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: Could not read HEIF/AVIF file: Invalid input: Invalid box size: Box si；项目: heic2png: camera/NegativeArraySizeException.HeifReader.processBoxes.he |
 | camera/NegativeArraySizeException.ItemInfoBox.init.heif | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: Could not read HEIF/AVIF file: Invalid input: Unexpected end of file；项目: heic2png: camera/NegativeArraySizeException.ItemInfoBox.init.heif: inv |
@@ -79,17 +79,17 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | conformance/C001.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/C002.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/C003.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
-| conformance/C004.heic | 2 | ✅ 0 | ❌ 2 | 10 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C004.heic: multi-slice / tiles / WPP are not implemented；官方 10 张，取第 1 张 |
+| conformance/C004.heic | 2 | ✅ 0 | ✅ 0 | 10 | 1280×720 | 41.83 | 1.56 | 8 | 99.7% | multi-slice / tiles / WPP are not implemented；官方 10 张，取第 1 张 |
 | conformance/C005.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
-| conformance/C006.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C006.heic: multi-slice / tiles / WPP are not implemented |
-| conformance/C007.heic | 2 | ✅ 0 | ❌ 2 | 5 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C007.heic: multi-slice / tiles / WPP are not implemented；官方 5 张，取第 1 张 |
-| conformance/C008.heic | 2 | ✅ 0 | ❌ 2 | 3 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C008.heic: no readable display image；官方 3 张，取第 1 张 |
+| conformance/C006.heic | 2 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | multi-slice / tiles / WPP are not implemented |
+| conformance/C007.heic | 2 | ✅ 0 | ✅ 0 | 5 | 2560×1440 | 41.85 | 1.56 | 8 | 99.7% | multi-slice / tiles / WPP are not implemented；官方 5 张，取第 5 张 |
+| conformance/C008.heic | 2 | ✅ 0 | ✅ 0 | 3 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | no readable primary image；官方 3 张，取第 1 张 |
 | conformance/C009.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/C010.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
 | conformance/C011.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.11 | 1.49 | 8 | 99.1% |  |
-| conformance/C012.heic | 2 | ✅ 0 | ❌ 2 | 11 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C012.heic: multi-slice / tiles / WPP are not implemented；官方 11 张，取第 1 张 |
+| conformance/C012.heic | 2 | ✅ 0 | ✅ 0 | 11 | 1280×720 | 41.83 | 1.56 | 8 | 99.7% | multi-slice / tiles / WPP are not implemented；官方 11 张，取第 1 张 |
 | conformance/C013.heic | 0 | ✅ 0 | ✅ 0 | 2 | 300×300 | 43.32 | 1.33 | 8 | 97.8% | 官方 2 张，取第 1 张 |
-| conformance/C014.heic | 2 | ✅ 0 | ❌ 2 | 4 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C014.heic: no readable display image；官方 4 张，取第 1 张 |
+| conformance/C014.heic | 2 | ✅ 0 | ✅ 0 | 4 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | no readable primary image；官方 4 张，取第 1 张 |
 | conformance/C015.heic | 0 | ✅ 0 | ✅ 0 | 3 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 3 张，取第 1 张 |
 | conformance/C016.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
 | conformance/C017.heic | 0 | ✅ 0 | ✅ 0 | 3 | 640×360 | 42.09 | 1.50 | 8 | 99.0% | 官方 3 张，取第 1 张 |
@@ -97,8 +97,8 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | conformance/C019.heic | 0 | ✅ 0 | ✅ 0 | 3 | 640×360 | 42.09 | 1.50 | 8 | 99.0% | 官方 3 张，取第 1 张 |
 | conformance/C020.heic | 0 | ✅ 0 | ✅ 0 | 3 | 640×360 | 42.09 | 1.50 | 8 | 99.0% | 官方 3 张，取第 1 张 |
 | conformance/C021.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
-| conformance/C022.heic | 2 | ✅ 0 | ❌ 2 | 5 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C022.heic: multi-slice / tiles / WPP are not implemented；官方 5 张，取第 1 张 |
-| conformance/C023.heic | 2 | ✅ 0 | ❌ 2 | 9 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C023.heic: multi-slice / tiles / WPP are not implemented；官方 9 张，取第 1 张 |
+| conformance/C022.heic | 2 | ✅ 0 | ✅ 0 | 5 | 1440×960 | 41.97 | 1.54 | 8 | 99.7% | multi-slice / tiles / WPP are not implemented；官方 5 张，取第 5 张 |
+| conformance/C023.heic | 2 | ✅ 0 | ✅ 0 | 9 | 1280×720 | 41.83 | 1.56 | 8 | 99.7% | multi-slice / tiles / WPP are not implemented；官方 9 张，取第 1 张 |
 | conformance/C024.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
 | conformance/C025.heic | 0 | ✅ 0 | ✅ 0 | 11 | 128×72 | 42.25 | 1.45 | 8 | 97.6% | 官方 11 张，取第 1 张 |
 | conformance/C026.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C026.heic: invalid HEIF container |
@@ -112,70 +112,42 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | conformance/C036.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C036.heic: invalid HEIF container |
 | conformance/C037.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C037.heic: invalid HEIF container |
 | conformance/C038.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C038.heic: invalid HEIF container |
-| conformance/C039.heic | 2 | ✅ 1 | ❌ 2 | 2 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C039.heic: no readable display image；官方 2 张，取第 1 张 |
+| conformance/C039.heic | 2 | ✅ 1 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | no readable primary image；官方 2 张，取第 1 张 |
 | conformance/C040.heic | 0 | ✅ 0 | ✅ 0 | 5 | 1024×576 | 42.13 | 1.49 | 8 | 98.9% | 官方 5 张，取第 5 张 |
 | conformance/C041.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C041.heic: invalid HEIF container |
 | conformance/C042.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/C043.heic | 0 | ✅ 1 | ✅ 0 | 1 | 1280×720 | 42.15 | 1.48 | 8 | 99.0% |  |
-| conformance/C044.heic | 2 | ✅ 1 | ❌ 2 | 1 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C044.heic: no readable display image |
-| conformance/C045.heic | 2 | ✅ 0 | ❌ 2 | 4 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C045.heic: multi-slice / tiles / WPP are not implemented；官方 4 张，取第 1 张 |
+| conformance/C044.heic | 2 | ✅ 1 | ✅ 0 | 1 | 1280×720 | 42.15 | 1.48 | 8 | 99.0% | no readable primary image |
+| conformance/C045.heic | 2 | ✅ 0 | ✅ 0 | 4 | 1024×768 | 42.15 | 1.57 | 7 | 98.7% | multi-slice / tiles / WPP are not implemented；官方 4 张，取第 1 张 |
 | conformance/C046.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.15 | 1.48 | 8 | 99.0% |  |
-| conformance/C047.heic | 2 | ✅ 0 | ❌ 2 | 4 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C047.heic: multi-slice / tiles / WPP are not implemented；官方 4 张，取第 1 张 |
-| conformance/C048.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C048.heic: multi-slice / tiles / WPP are not implemented |
-| conformance/C049.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C049.heic: multi-slice / tiles / WPP are not implemented |
-| conformance/C050.heic | 2 | ✅ 0 | ❌ 2 | 6 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C050.heic: multi-slice / tiles / WPP are not implemented；官方 6 张，取第 1 张 |
+| conformance/C047.heic | 2 | ✅ 0 | ✅ 0 | 4 | 1280×720 | 42.17 | 1.48 | 8 | 99.0% | multi-slice / tiles / WPP are not implemented；官方 4 张，取第 1 张 |
+| conformance/C048.heic | 2 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.17 | 1.48 | 8 | 99.0% | multi-slice / tiles / WPP are not implemented |
+| conformance/C049.heic | 2 | ✅ 0 | ✅ 0 | 1 | 1920×1080 | 35.85 | 2.62 | 30 | 91.3% | multi-slice / tiles / WPP are not implemented |
+| conformance/C050.heic | 2 | ✅ 0 | ✅ 0 | 6 | 1280×960 | 41.15 | 1.52 | 15 | 99.1% | multi-slice / tiles / WPP are not implemented；官方 6 张，取第 1 张 |
 | conformance/C051.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | 官方 2 张，取第 1 张 |
-| conformance/C052.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C052.heic: multi-slice / tiles / WPP are not implemented |
+| conformance/C052.heic | 2 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% | multi-slice / tiles / WPP are not implemented |
 | conformance/C053.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1024×512 | 44.47 | 1.13 | 11 | 94.2% | 官方 2 张，取第 1 张 |
 | conformance/MIAF001.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
-| conformance/MIAF002.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/MIAF002.heic: multi-slice / tiles / WPP are not implemented |
-| conformance/MIAF003.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | chroma format 3 (4:2:0 only)；项目: heic2png: conformance/MIAF003.heic: chroma format 3 (4:2:0 only) |
+| conformance/MIAF002.heic | 2 | ✅ 0 | ✅ 0 | 1 | 2048×2048 | 29.34 | 6.85 | 25 | 99.9% | multi-slice / tiles / WPP are not implemented |
+| conformance/MIAF003.heic | 2 | ✅ 0 | ✅ 0 | 1 | 2048×2048 | 29.44 | 6.36 | 27 | 100.0% | chroma format 3 (4:2:0 only) |
 | conformance/MIAF004.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/MIAF005.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/MIAF006.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1920×1440 | 42.82 | 1.49 | 7 | 99.6% |  |
 | conformance/MIAF007.heic | 0 | ✅ 0 | ✅ 0 | 1 | 360×640 | 42.96 | 1.38 | 8 | 98.7% |  |
-| conformance/multilayer001.heic | 3 | ✅ 1 | ❌ 3 | 1 | — | — | — | — | — | cannot parse the HEVC access unit；项目: heic2png: conformance/multilayer001.heic: cannot parse the HEVC access unit |
-| conformance/multilayer002.heic | 3 | ✅ 1 | ❌ 3 | 4 | — | — | — | — | — | cannot parse the HEVC access unit；项目: heic2png: conformance/multilayer002.heic: cannot parse the HEVC access unit；官方 4 张，取第 1 张 |
+| conformance/multilayer001.heic | 3 | ✅ 1 | ✅ 0 | 1 | 1024×512 | 44.47 | 1.13 | 11 | 94.2% | cannot parse the HEVC access unit |
+| conformance/multilayer002.heic | 3 | ✅ 1 | ✅ 0 | 4 | 512×256 | 46.67 | 0.86 | 10 | 91.4% | cannot parse the HEVC access unit；官方 4 张，取第 1 张 |
 | conformance/multilayer003.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1024×512 | 44.47 | 1.13 | 11 | 94.2% | 官方 2 张，取第 1 张 |
 | conformance/multilayer004.heic | 2 | ❌ 1 | ❌ 2 | — | — | — | — | — | — | no readable primary image；官方: Could not decode image: Error while loading plugin: No decoding plugin；项目: heic2png: conformance/multilayer004.heic: no readable display image |
-| conformance/multilayer005.heic | 3 | ✅ 1 | ❌ 3 | 1 | — | — | — | — | — | cannot parse the HEVC access unit；项目: heic2png: conformance/multilayer005.heic: cannot parse the HEVC access unit |
+| conformance/multilayer005.heic | 3 | ✅ 1 | ✅ 0 | 1 | 512×256 | 45.57 | 1.00 | 10 | 95.0% | cannot parse the HEVC access unit |
 
 ### libheif（1 张）
 
 | 文件 | 清单预期 | 官方 | 本项目 | 官方张数 | 尺寸 | PSNR (dB) | MAE | 最大差 | 差异像素 | 备注 |
 |---|---|---|---|---:|---|---:|---:|---:|---:|---|
-| libheif/example.heic | 2 | ✅ 0 | ❌ 2 | 2 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: libheif/example.heic: multi-slice / tiles / WPP are not implemented；官方 2 张，取第 1 张 |
+| libheif/example.heic | 2 | ✅ 0 | ✅ 0 | 2 | geometry 1280x854 vs 1280x856 | — | — | — | — | multi-slice / tiles / WPP are not implemented；官方 2 张，取第 1 张 |
 
 ## 需要单独看的案例
 
-- `camera/exif-at-eof.heic`：仅官方出图；项目：heic2png: camera/exif-at-eof.heic: multi-slice / tiles / WPP are not implemented
-- `camera/IMG_1034.heic`：仅官方出图；项目：heic2png: camera/IMG_1034.heic: multi-slice / tiles / WPP are not implemented
-- `camera/IMG_2927.HEIC`：仅官方出图；项目：heic2png: camera/IMG_2927.HEIC: multi-slice / tiles / WPP are not implemented
-- `camera/IMG_2928.HEIC`：仅官方出图；项目：heic2png: camera/IMG_2928.HEIC: multi-slice / tiles / WPP are not implemented
-- `camera/IMG_2929.HEIC`：仅官方出图；项目：heic2png: camera/IMG_2929.HEIC: multi-slice / tiles / WPP are not implemented
-- `camera/Issue 263 dotnet.heic`：仅官方出图；项目：heic2png: camera/Issue 263 dotnet.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C004.heic`：仅官方出图；项目：heic2png: conformance/C004.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C006.heic`：仅官方出图；项目：heic2png: conformance/C006.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C007.heic`：仅官方出图；项目：heic2png: conformance/C007.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C008.heic`：仅官方出图；项目：heic2png: conformance/C008.heic: no readable display image
-- `conformance/C012.heic`：仅官方出图；项目：heic2png: conformance/C012.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C014.heic`：仅官方出图；项目：heic2png: conformance/C014.heic: no readable display image
-- `conformance/C022.heic`：仅官方出图；项目：heic2png: conformance/C022.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C023.heic`：仅官方出图；项目：heic2png: conformance/C023.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C039.heic`：仅官方出图；项目：heic2png: conformance/C039.heic: no readable display image
-- `conformance/C044.heic`：仅官方出图；项目：heic2png: conformance/C044.heic: no readable display image
-- `conformance/C045.heic`：仅官方出图；项目：heic2png: conformance/C045.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C047.heic`：仅官方出图；项目：heic2png: conformance/C047.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C048.heic`：仅官方出图；项目：heic2png: conformance/C048.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C049.heic`：仅官方出图；项目：heic2png: conformance/C049.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C050.heic`：仅官方出图；项目：heic2png: conformance/C050.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/C052.heic`：仅官方出图；项目：heic2png: conformance/C052.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/MIAF002.heic`：仅官方出图；项目：heic2png: conformance/MIAF002.heic: multi-slice / tiles / WPP are not implemented
-- `conformance/MIAF003.heic`：仅官方出图；项目：heic2png: conformance/MIAF003.heic: chroma format 3 (4:2:0 only)
-- `conformance/multilayer001.heic`：仅官方出图；项目：heic2png: conformance/multilayer001.heic: cannot parse the HEVC access unit
-- `conformance/multilayer002.heic`：仅官方出图；项目：heic2png: conformance/multilayer002.heic: cannot parse the HEVC access unit
-- `conformance/multilayer005.heic`：仅官方出图；项目：heic2png: conformance/multilayer005.heic: cannot parse the HEVC access unit
-- `libheif/example.heic`：仅官方出图；项目：heic2png: libheif/example.heic: multi-slice / tiles / WPP are not implemented
 - `camera/IllegalArgumentException.HeifReader.processBoxes.heif`：两侧都失败；官方：Could not read HEIF/AVIF file: Invalid input: Unexpected end of file；项目：heic2png: camera/IllegalArgumentException.HeifReader.processBoxes.heif: invalid HEIF container
 - `camera/NegativeArraySizeException.HeifReader.processBoxes.heif`：两侧都失败；官方：Could not read HEIF/AVIF file: Invalid input: Invalid box size: Box size (6 bytes) smaller than header size (8 bytes)；项目：heic2png: camera/NegativeArraySizeException.HeifReader.processBoxes.heif: invalid HEIF container
 - `camera/NegativeArraySizeException.ItemInfoBox.init.heif`：两侧都失败；官方：Could not read HEIF/AVIF file: Invalid input: Unexpected end of file；项目：heic2png: camera/NegativeArraySizeException.ItemInfoBox.init.heif: invalid HEIF container
@@ -192,16 +164,23 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 - `conformance/C038.heic`：两侧都失败；官方：File doesn't contain any images；项目：heic2png: conformance/C038.heic: invalid HEIF container
 - `conformance/C041.heic`：两侧都失败；官方：File doesn't contain any images；项目：heic2png: conformance/C041.heic: invalid HEIF container
 - `conformance/multilayer004.heic`：两侧都失败；官方：Could not decode image: Error while loading plugin: No decoding plugin installed for this compression format: AVC (a suitable decoder plugin is openh264)；项目：heic2png: conformance/multilayer004.heic: no readable display image
+- `libheif/example.heic`：几何不一致 geometry 1280x854 vs 1280x856
 - `camera/cheers_1440x960.heic`：PSNR 39.13 dB，最大差 29，差异像素 99.7%
-- `camera/Issue 437 (dotnet).heic`：PSNR — dB，最大差 0，差异像素 0.0%
+- `camera/IMG_1034.heic`：PSNR 28.52 dB，最大差 33，差异像素 97.0%
 - `conformance/C001.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C002.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C003.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C004.heic`：PSNR 41.83 dB，最大差 8，差异像素 99.7%
 - `conformance/C005.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C006.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C007.heic`：PSNR 41.85 dB，最大差 8，差异像素 99.7%
+- `conformance/C008.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C009.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C010.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C011.heic`：PSNR 42.11 dB，最大差 8，差异像素 99.1%
+- `conformance/C012.heic`：PSNR 41.83 dB，最大差 8，差异像素 99.7%
 - `conformance/C013.heic`：PSNR 43.32 dB，最大差 8，差异像素 97.8%
+- `conformance/C014.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C015.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C016.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C017.heic`：PSNR 42.09 dB，最大差 8，差异像素 99.0%
@@ -209,20 +188,33 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 - `conformance/C019.heic`：PSNR 42.09 dB，最大差 8，差异像素 99.0%
 - `conformance/C020.heic`：PSNR 42.09 dB，最大差 8，差异像素 99.0%
 - `conformance/C021.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C022.heic`：PSNR 41.97 dB，最大差 8，差异像素 99.7%
+- `conformance/C023.heic`：PSNR 41.83 dB，最大差 8，差异像素 99.7%
 - `conformance/C024.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C025.heic`：PSNR 42.25 dB，最大差 8，差异像素 97.6%
 - `conformance/C034.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C039.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C040.heic`：PSNR 42.13 dB，最大差 8，差异像素 98.9%
 - `conformance/C042.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C043.heic`：PSNR 42.15 dB，最大差 8，差异像素 99.0%
+- `conformance/C044.heic`：PSNR 42.15 dB，最大差 8，差异像素 99.0%
+- `conformance/C045.heic`：PSNR 42.15 dB，最大差 7，差异像素 98.7%
 - `conformance/C046.heic`：PSNR 42.15 dB，最大差 8，差异像素 99.0%
+- `conformance/C047.heic`：PSNR 42.17 dB，最大差 8，差异像素 99.0%
+- `conformance/C048.heic`：PSNR 42.17 dB，最大差 8，差异像素 99.0%
+- `conformance/C049.heic`：PSNR 35.85 dB，最大差 30，差异像素 91.3%
+- `conformance/C050.heic`：PSNR 41.15 dB，最大差 15，差异像素 99.1%
 - `conformance/C051.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/C052.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C053.heic`：PSNR 44.47 dB，最大差 11，差异像素 94.2%
 - `conformance/MIAF001.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
+- `conformance/MIAF002.heic`：PSNR 29.34 dB，最大差 25，差异像素 99.9%
+- `conformance/MIAF003.heic`：PSNR 29.44 dB，最大差 27，差异像素 100.0%
 - `conformance/MIAF004.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/MIAF005.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/MIAF006.heic`：PSNR 42.82 dB，最大差 7，差异像素 99.6%
 - `conformance/MIAF007.heic`：PSNR 42.96 dB，最大差 8，差异像素 98.7%
+- `conformance/multilayer001.heic`：PSNR 44.47 dB，最大差 11，差异像素 94.2%
 - `conformance/multilayer003.heic`：PSNR 44.47 dB，最大差 11，差异像素 94.2%
 
 ## 结论
