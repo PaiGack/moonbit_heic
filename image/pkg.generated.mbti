@@ -12,6 +12,8 @@ pub fn crop(@color.Rgba8, Crop) -> @color.Rgba8 raise TransformError
 
 pub fn crop16(@color.Rgba16, Crop) -> @color.Rgba16 raise TransformError
 
+pub fn crop_aux(Bytes, Int64, Int64, Int64, Crop) -> Bytes raise TransformError
+
 pub fn orient(@color.Rgba8, Orientation) -> @color.Rgba8 raise TransformError
 
 pub fn orient16(@color.Rgba16, Orientation) -> @color.Rgba16 raise TransformError
