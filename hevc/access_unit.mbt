@@ -199,6 +199,7 @@ fn parse_access_unit_impl(
   if pps.sps_id != sps.id {
     raise Invalid
   }
+  validate_pps_geometry(sps, pps)
   pps.resolve_tile_geometry(sps)
 
   let slices : Array[SliceSegment] = []
@@ -240,5 +241,16 @@ fn parse_access_unit_impl(
 fn check_layer(n : NALUnit, base_layer_only : Bool) -> Unit raise Error {
   if !base_layer_only && n.layer_id > 0 {
     raise UnsupportedLayer(nuh_layer_id=n.layer_id)
+  }
+}
+
+///|
+/// Bounds a PPS against the SPS it names. 7.4.3.2.1 caps
+/// `diff_cu_qp_delta_depth` at the CTB log2 size; a larger value makes
+/// `ctb_log2 - depth` negative in the CTU loop and restarts QP groups
+/// everywhere. The PPS parser has no SPS at hand, so the bound lives here.
+pub fn validate_pps_geometry(sps : SPS, pps : PPS) -> Unit raise Error {
+  if pps.diff_cu_qp_delta_depth > sps.ctb_log2_size_y {
+    raise Invalid
   }
 }

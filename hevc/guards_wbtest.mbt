@@ -82,3 +82,45 @@ test "long_term_ref_pic_set refuses counts whose sum wraps Int32" {
   }
   assert_true(refused)
 }
+
+///|
+test "PPS SAO scales outside 0..2 are refused" {
+  // The PPS range extension allows these fields through ue(v), but 7.4.3.2.1
+  // bounds both to 0..2 before they reach `off_abs[i] << scale`.
+  for scale in [3, 31, 2147483647] {
+    let pps = PPS::{ ..PPS::empty(), log2_sao_offset_scale_luma: scale, }
+    let refused = try {
+      validate_sao_scales(pps)
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused)
+    let pps2 = PPS::{ ..PPS::empty(), log2_sao_offset_scale_chroma: scale, }
+    assert_true(
+      try {
+        validate_sao_scales(pps2)
+        false
+      } catch {
+        _ => true
+      },
+    )
+  }
+  ignore(validate_sao_scales(PPS::empty()))
+}
+
+///|
+test "diff_cu_qp_delta_depth beyond the CTB size is refused" {
+  let sps = SPS::empty()
+  sps.ctb_log2_size_y = 6
+  let pps = PPS::{ ..PPS::empty(), diff_cu_qp_delta_depth: 7, }
+  let refused = try {
+    validate_pps_geometry(sps, pps)
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(refused)
+  let ok = PPS::{ ..PPS::empty(), diff_cu_qp_delta_depth: 6, }
+  ignore(validate_pps_geometry(sps, ok))
+}

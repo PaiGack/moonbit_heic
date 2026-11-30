@@ -62,6 +62,10 @@ pub fn ue_overflows(Bytes) -> Bool
 
 pub fn ue_seq(Bytes, Int32) -> Array[UInt32]
 
+pub fn validate_pps_geometry(SPS, PPS) -> Unit raise
+
+pub fn validate_sao_scales(PPS) -> Unit raise
+
 // Errors
 pub suberror Invalid
 
@@ -197,6 +201,7 @@ pub(all) struct PPS {
   mut log2_sao_offset_scale_luma : Int32
   mut log2_sao_offset_scale_chroma : Int32
 }
+pub fn PPS::empty() -> Self
 pub fn PPS::resolve_tile_geometry(Self, SPS) -> Unit raise
 
 pub(all) struct PredWeightTable {

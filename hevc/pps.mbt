@@ -54,19 +54,10 @@ pub(all) struct PPS {
 }
 
 ///|
-/// Parses a picture parameter set from a NAL unit, header included.
-pub fn parse_pps(nal : Bytes) -> PPS raise Error {
-  parse_pps_rbsp(nal_payload(nal))
-}
-
-///|
-/// Parses a PPS from an already-unescaped RBSP (the shape
-/// `split_annex_b` / `split_hvcc` produce). `parse_access_unit` uses this so
-/// the payload is not unescaped a second time.
-pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
-  let c = GetBits::new(rbsp)
-
-  let p : PPS = {
+/// The field defaults every PPS parse starts from. Also used by the test
+/// hooks that exercise a single bound check in isolation.
+pub fn PPS::empty() -> PPS {
+  {
     id: 0,
     sps_id: 0,
     dependent_slice_segments_enabled: false,
@@ -118,6 +109,21 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
     log2_sao_offset_scale_luma: 0,
     log2_sao_offset_scale_chroma: 0,
   }
+}
+
+///|
+/// Parses a picture parameter set from a NAL unit, header included.
+pub fn parse_pps(nal : Bytes) -> PPS raise Error {
+  parse_pps_rbsp(nal_payload(nal))
+}
+
+///|
+/// Parses a PPS from an already-unescaped RBSP (the shape
+/// `split_annex_b` / `split_hvcc` produce). `parse_access_unit` uses this so
+/// the payload is not unescaped a second time.
+pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
+  let c = GetBits::new(rbsp)
+  let p = PPS::empty()
 
   p.id = c.ue_nonneg()
   p.sps_id = c.ue_nonneg()
@@ -241,6 +247,7 @@ pub fn parse_pps_rbsp(rbsp : Bytes) -> PPS raise Error {
 
       p.log2_sao_offset_scale_luma = c.ue_nonneg()
       p.log2_sao_offset_scale_chroma = c.ue_nonneg()
+      validate_sao_scales(p)
     }
 
     // Parsed to keep the extension in step, but not applied.
@@ -332,4 +339,14 @@ pub fn PPS::resolve_tile_geometry(self : PPS, sps : SPS) -> Unit raise Error {
 
   self.col_widths_in_ctbs = cols
   self.row_heights_in_ctbs = rows
+}
+
+///|
+/// 7.4.3.2.1 bounds both SAO scales to 0..2. Without this check a crafted
+/// PPS reaches the SAO syntax as `off_abs[i] << scale` with an
+/// attacker-chosen shift; the decode path has no second guard.
+pub fn validate_sao_scales(p : PPS) -> Unit raise Error {
+  if p.log2_sao_offset_scale_luma > 2 || p.log2_sao_offset_scale_chroma > 2 {
+    raise Invalid
+  }
 }
