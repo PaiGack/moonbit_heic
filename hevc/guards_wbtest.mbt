@@ -158,3 +158,20 @@ test "entry point offsets cannot wrap Int32 or exceed the slice" {
   let ok = b"\x00\x00\x00\x03"
   assert_eq(parse_entry_point_offsets_probe(ok, 1, 31, 8), [4])
 }
+
+///|
+test "conformance window arithmetic does not wrap Int32" {
+  // Two 1.1-billion offsets sum past 2^31 in Int32; multiplying by SubWidthC=2
+  // wraps again. The 32-bit version can return a small positive width even
+  // though the window is far larger than the picture.
+  let sps = SPS::empty()
+  sps.pic_width_in_luma_samples = 64
+  sps.sub_width_c = 2
+  sps.conf_win_left = 1100000000
+  sps.conf_win_right = 1100000000
+  assert_eq(sps.cropped_width(), 0)
+  // A valid window still yields the expected crop.
+  sps.conf_win_left = 8
+  sps.conf_win_right = 8
+  assert_eq(sps.cropped_width(), 32)
+}

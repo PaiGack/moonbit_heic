@@ -70,20 +70,26 @@ pub(all) struct SPS {
 
 ///|
 pub fn SPS::cropped_width(self : SPS) -> Int32 {
-  let crop = self.sub_width_c * (self.conf_win_left + self.conf_win_right)
-  if crop >= self.pic_width_in_luma_samples {
+  // Window fields come from ue(v) and can each approach 2^31. The sum and
+  // chroma multiplication must not wrap Int32 or a crafted window can make
+  // `crop >= width` fail while the subtraction returns a wrong positive
+  // width. Keep the size arithmetic in Int64 and narrow only once.
+  let crop = self.sub_width_c.to_int64() *
+    (self.conf_win_left.to_int64() + self.conf_win_right.to_int64())
+  if crop >= self.pic_width_in_luma_samples.to_int64() {
     return 0
   }
-  self.pic_width_in_luma_samples - crop
+  (self.pic_width_in_luma_samples.to_int64() - crop).to_int()
 }
 
 ///|
 pub fn SPS::cropped_height(self : SPS) -> Int32 {
-  let crop = self.sub_height_c * (self.conf_win_top + self.conf_win_bottom)
-  if crop >= self.pic_height_in_luma_samples {
+  let crop = self.sub_height_c.to_int64() *
+    (self.conf_win_top.to_int64() + self.conf_win_bottom.to_int64())
+  if crop >= self.pic_height_in_luma_samples.to_int64() {
     return 0
   }
-  self.pic_height_in_luma_samples - crop
+  (self.pic_height_in_luma_samples.to_int64() - crop).to_int()
 }
 
 ///|
