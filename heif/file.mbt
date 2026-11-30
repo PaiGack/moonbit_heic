@@ -58,6 +58,12 @@ pub fn parse(data : Bytes) -> Result[HeifFile, HeifError] {
 
   guard ftyp is Some(_) else { return Err(Invalid) }
   guard meta is Some(m) else { return Err(Invalid) }
+  // The top-level box list must be complete. A trailing fragment of 1..7
+  // bytes is a damaged tail, not a file we should decode from the boxes we
+  // happened to find before it.
+  if !walk.is_clean() {
+    return Err(Invalid)
+  }
   Ok({ ftyp, meta: m, data, })
 }
 

@@ -30,12 +30,11 @@ test "a truncated tail stops the walk instead of reading past it" {
 }
 
 ///|
-test "a file that parses but whose primary item does not is an error, not a trap" {
+test "a file with a truncated mdat is refused at the top level" {
   let data = fixtures("malformed/trunc_mdat.heic")
-  let f = @heif.parse(data).unwrap()
-  // The item tree is intact; only the media data is missing.
-  assert_eq(f.meta.primary, 1L)
-  assert_true(f.primary_image() is Err(@heif.Invalid))
+  // The item tree is intact but the mdat box declares more bytes than the
+  // file carries. The top-level walk must not treat that as a clean file.
+  assert_true(@heif.parse(data) is Err(_))
 }
 
 ///|
@@ -89,4 +88,22 @@ test "an iloc with a zero extent count parses but yields no payload" {
   assert_eq(it.extents.length(), 0)
   assert_true(f2.item_payload(1L) is Err(@heif.Invalid))
   assert_true(f2.primary_image() is Err(@heif.Invalid))
+}
+
+///|
+test "a valid file with a trailing fragment is refused" {
+  let whole = fixtures("minimal.heic")
+  let with_tail = whole + b"\x01\x02\x03"
+  assert_true(@heif.parse(with_tail) is Err(_))
+}
+
+///|
+test "an ipma entry count that would reinterpret negative is refused" {
+  let data = fixtures("minimal.heic").to_array()
+  // ipma box at offset 283: 8-byte header, 4-byte fullbox, then entry_count.
+  data[295] = 0xFF
+  data[296] = 0xFF
+  data[297] = 0xFF
+  data[298] = 0xFF
+  assert_true(@heif.parse(Bytes::from_array(data)) is Err(_))
 }

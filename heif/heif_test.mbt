@@ -33,14 +33,14 @@ test "each_box walks a flat list and keeps payload offsets" {
 test "each_box reads a 64-bit size" {
   // size == 1 means a largesize follows the type.
   let data = b"\x00\x00\x00\x01ftyp" +
-    b"\x00\x00\x00\x00\x00\x00\x00\x14" +
+    b"\x00\x00\x00\x00\x00\x00\x00\x18" +
     b"isomisom"
   let walk = @heif.each_box(data, 0L)
   assert_true(walk.is_clean())
   assert_eq(walk.boxes.length(), 1)
   assert_eq(walk.boxes[0].typ, "ftyp")
-  // 20 - 16 header bytes.
-  assert_eq(walk.boxes[0].payload.length(), 4)
+  // 24 - 16 header bytes.
+  assert_eq(walk.boxes[0].payload.length(), 8)
 }
 
 ///|
@@ -212,4 +212,12 @@ fn pitm_id_offset(data : Bytes) -> Int32 {
   let at = find_sub(data, b"pitm")
   guard at >= 0 else { panic() }
   at + 8
+}
+
+///|
+test "each_box flags a trailing fragment shorter than a box header" {
+  let data = b"\x00\x00\x00\x0cftypisom" + b"\xde\xad\xbe"
+  let walk = @heif.each_box(data, 0L)
+  assert_false(walk.is_clean())
+  assert_eq(walk.boxes.length(), 1)
 }

@@ -151,6 +151,7 @@ pub fn each_box(data : Bytes, base : Int64) -> BoxWalk {
   let r = Reader::new(data)
   let mut truncated = false
 
+  let mut trailing = false
   while r.remaining() >= 8 {
     let start = r.pos
     let declared = r.u32().to_int64()
@@ -182,7 +183,13 @@ pub fn each_box(data : Bytes, base : Int64) -> BoxWalk {
     r.pos = start + size.to_int()
   }
 
-  if r.err {
+  // A trailing fragment of 1..7 bytes cannot be a box header. The old walk
+  // left `truncated` false in that case, so a file with a damaged tail was
+  // accepted as long as its earlier ftyp/meta boxes were intact.
+  if r.remaining() > 0 {
+    trailing = true
+  }
+  if r.err || trailing {
     truncated = true
   }
 

@@ -288,8 +288,16 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
   if r.err {
     raise Invalid
   }
+  // A value at or above 2^31 reinterprets to a negative Int32, making the
+  // loop below run zero times and silently dropping every essential-property
+  // association. Refuse it rather than decoding an item the file says the
+  // reader cannot understand.
+  let entries = count.reinterpret_as_int()
+  if entries < 0 {
+    raise Invalid
+  }
 
-  for _ in 0..<count.reinterpret_as_int() {
+  for _ in 0..<entries {
     let id = if header.version < 1 {
       r.u16().to_int64()
     } else {
