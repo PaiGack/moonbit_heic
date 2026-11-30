@@ -121,7 +121,7 @@ pub(all) struct Decoder {
 /// and leaves the cursor at the first byte of the coded data. A short buffer
 /// or a negative offset is an error rather than a read past the end.
 pub fn Decoder::new(data : Bytes, off : Int32) -> Decoder raise InvalidInit {
-  guard off >= 0 && off + 2 <= data.length() else { raise InvalidInit }
+  guard off >= 0 && off <= data.length() - 2 else { raise InvalidInit }
   {
     low: (data[off].to_uint() << 18) +
     (data[off + 1].to_uint() << 10) +
@@ -141,7 +141,7 @@ pub fn Decoder::restart_at(
   self : Decoder,
   off : Int32,
 ) -> Unit raise InvalidInit {
-  guard off >= 0 && off + 2 <= self.data.length() else { raise InvalidInit }
+  guard off >= 0 && off <= self.data.length() - 2 else { raise InvalidInit }
   self.low = (self.data[off].to_uint() << 18) +
     (self.data[off + 1].to_uint() << 10) +
     (1U << 9)

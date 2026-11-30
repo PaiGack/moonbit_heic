@@ -123,3 +123,17 @@ test "set_states copies WPP context state" {
   }
   assert_eq(d.states(), saved)
 }
+
+///|
+test "decoder refuses an offset that would wrap in the bounds check" {
+  let data = b"\x40\x01\x02\x03"
+  // INT_MAX + 2 wraps negative in Int32; the old guard passed and then
+  // indexed data[INT_MAX], trapping.
+  let refused = try {
+    ignore(@cabac.Decoder::new(data, 2147483647))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(refused)
+}
