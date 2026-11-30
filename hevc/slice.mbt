@@ -582,13 +582,18 @@ fn parse_long_term_rps(c : GetBits, sps : SPS) -> LongTermRPS raise Error {
   }
   let num_pics = c.ue_nonneg()
 
+  // Sum in Int64: two independently valid ue(v) counts can wrap Int32 when
+  // added, making the bound check pass and the loop below iterate zero times
+  // with an inconsistent header. The 32-bit version accepted
+  // num_sps=1, num_pics=0x7fffffff as a 1-entry set with no entries.
+  let total = num_sps.to_int64() + num_pics.to_int64()
   if num_sps > sps.lt_ref_pic_poc_lsb.length() ||
-    num_sps + num_pics > max_long_term_ref_pics {
+    total > max_long_term_ref_pics.to_int64() {
     raise Invalid
   }
 
   lt.num_sps = num_sps
-  for i in 0..<(num_sps + num_pics) {
+  for i in 0..<total.to_int() {
     if i < num_sps {
       let mut idx = 0
       if sps.lt_ref_pic_poc_lsb.length() > 1 {
@@ -726,3 +731,19 @@ fn clip3(x : Int64, lo : Int64, hi : Int64) -> Int32 {
 ///|
 /// The number of reference pictures a single list may hold, 7.4.7.2.
 let max_refs : Int32 = 16
+
+///|
+/// Test hook: parses `long_term_ref_pic_set()` from a raw RBSP with a caller
+/// supplied SPS, so the count bound can be exercised without assembling a
+/// full slice header.
+pub fn parse_long_term_rps_probe(
+  rbsp : Bytes,
+  sps_lt_count : Int32,
+) -> LongTermRPS raise Error {
+  let sps = SPS::empty()
+  for _ in 0..<sps_lt_count {
+    sps.lt_ref_pic_poc_lsb.push(0)
+    sps.used_by_curr_pic_lt.push(true)
+  }
+  parse_long_term_rps(GetBits::new(rbsp), sps)
+}

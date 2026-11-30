@@ -20,6 +20,8 @@ pub fn parse_access_unit(Bytes, Array[Bytes], Int32, Bool) -> AccessUnit raise
 
 pub fn parse_base_layer_access_unit(Bytes, Array[Bytes], Int32, Bool) -> AccessUnit raise
 
+pub fn parse_long_term_rps_probe(Bytes, Int32) -> LongTermRPS raise
+
 pub fn parse_nal(Bytes) -> NALUnit?
 
 pub fn parse_pps(Bytes) -> PPS raise
@@ -284,6 +286,7 @@ pub(all) struct SPS {
 }
 pub fn SPS::cropped_height(Self) -> Int32
 pub fn SPS::cropped_width(Self) -> Int32
+pub fn SPS::empty() -> Self
 
 pub(all) struct ScalingCase {
   name : String

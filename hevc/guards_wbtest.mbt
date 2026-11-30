@@ -68,3 +68,17 @@ test "se preserves the sign of maximum signed Exp-Golomb codes" {
   let large_even = b"\x00\x00\x00\x03\xff\xff\xff\xfe"
   assert_eq(GetBits::new(large_even).se(), -1073741823)
 }
+
+///|
+test "long_term_ref_pic_set refuses counts whose sum wraps Int32" {
+  // num_sps=1, num_pics=0x7fffffff: each is a valid ue(v), but their sum
+  // overflows Int32 to -2147483648, slipping past the old bound check.
+  let bits = b"\x40\x00\x00\x00\x20\x00\x00\x00\x00"
+  let refused = try {
+    ignore(parse_long_term_rps_probe(bits, 1))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(refused)
+}

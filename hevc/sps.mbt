@@ -93,13 +93,10 @@ pub fn parse_sps(nal : Bytes) -> SPS raise Error {
 }
 
 ///|
-/// Parses a SPS from an already-unescaped RBSP (the shape
-/// `split_annex_b` / `split_hvcc` produce). `parse_access_unit` uses this so
-/// the payload is not unescaped a second time.
-pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
-  let c = GetBits::new(rbsp)
-
-  let s : SPS = {
+/// The field defaults every SPS parse starts from. Also used by the test
+/// hooks that exercise a single syntax structure in isolation.
+pub fn SPS::empty() -> SPS {
+  {
     vps_id: 0,
     max_sub_layers_minus1: 0,
     temporal_id_nesting: false,
@@ -166,6 +163,15 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     persistent_rice_adaptation: false,
     cabac_bypass_alignment: false,
   }
+}
+
+///|
+/// Parses a SPS from an already-unescaped RBSP (the shape
+/// `split_annex_b` / `split_hvcc` produce). `parse_access_unit` uses this so
+/// the payload is not unescaped a second time.
+pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
+  let c = GetBits::new(rbsp)
+  let s = SPS::empty()
 
   s.vps_id = c.bits(4).reinterpret_as_int()
   s.max_sub_layers_minus1 = c.bits(3).reinterpret_as_int()
