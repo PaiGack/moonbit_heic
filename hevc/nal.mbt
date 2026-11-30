@@ -204,21 +204,30 @@ pub fn split_hvcc(data : Bytes, length_size : Int32) -> Array[NALUnit] {
 
   let mut i = 0
   while i + length_size <= data.length() {
-    let mut n = 0
+    let mut n = 0L
     for j in 0..<length_size {
-      n = (n << 8) | data[i + j].to_int()
+      n = (n << 8) | data[i + j].to_int64()
     }
-    i = i + length_size
-    if n == 0 || i + n > data.length() {
+    let start = i.to_int64() + length_size.to_int64()
+    // Keep the framing arithmetic in Int64: four prefix bytes can name a
+    // length near 2^32, which wraps negative in Int32. The old guard failed
+    // on such a prefix and fed an inverted range to `exact_view`, aborting
+    // the process. The 64-bit sum makes the malformed NAL stop the walk
+    // instead, and a `Bytes` length is always an Int32 index in this port.
+    let end = start + n
+    if n == 0L || end > data.length().to_int64() {
       break
     }
 
-    match parse_nal(data.exact_view(start=i, end=i + n).to_owned()) {
+    match
+      parse_nal(
+        data.exact_view(start=start.to_int(), end=end.to_int()).to_owned(),
+      ) {
       Some(nal) => nals.push(nal)
       None => ()
     }
 
-    i = i + n
+    i = end.to_int()
   }
 
   nals

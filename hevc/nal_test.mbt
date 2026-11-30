@@ -92,6 +92,16 @@ test "split_hvcc stops at a length that runs past the data" {
 }
 
 ///|
+test "split_hvcc refuses a length prefix that would wrap Int32" {
+  // A four-byte length near 2^31 makes `i + n` negative in Int32, so the old
+  // guard `i + n > data.length()` let the inverted range reach `exact_view`
+  // and abort the process. In Int64 the sum is positive and out of bounds.
+  let data = b"\x7f\xff\xff\xff\x40\x01\x0c\x01"
+  assert_eq(@hevc.split_hvcc(data, 4).length(), 0)
+  assert_eq(@hevc.split_hvcc(b"\xff\xff\xff\xff\x40\x01", 4).length(), 0)
+}
+
+///|
 test "a nal unit with a forbidden bit is refused" {
   // forbidden_zero_bit set.
   assert_true(@hevc.parse_nal(b"\xc0\x01") is None)
