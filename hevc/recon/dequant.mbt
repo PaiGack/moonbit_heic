@@ -42,10 +42,12 @@ pub fn dequant(
   bit_depth : Int32,
   extended : Bool,
 ) -> Unit {
-  // Structurally bounded by the validated headers (qp in 0..51, n in
-  // {4,8,16,32}), but public: a stray caller must not drive a shift past 63
-  // or a negative shift into a trap. Leave the coefficients untouched.
-  if qp < 0 || qp > 63 || n < 4 || n > 32 {
+  // Qp'Y / Qp'C carry QpBdOffset, so a legal 16-bit stream reaches 99 and a
+  // 12-bit one 75. The old `qp > 63` guard silently skipped dequantisation
+  // for those pictures, reconstructing raw transform levels as residuals.
+  // level_scale[qp%6] << (qp/6) stays inside Int64 for every HEVC depth
+  // (qp <= 127 => shift <= 21); keep a guard only for stray callers.
+  if qp < 0 || qp > 127 || n < 4 || n > 32 {
     return
   }
   let range = transform_range(bit_depth, extended)

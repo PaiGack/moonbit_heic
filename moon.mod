@@ -6,7 +6,7 @@
 
 name = "PaiGack/heic"
 
-version = "0.3.11"
+version = "0.3.12"
 
 readme = "README.mbt.md"
 

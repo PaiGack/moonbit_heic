@@ -129,3 +129,13 @@ test "an all-zero coefficient block transforms to all zeros" {
     assert_eq(v, 0)
   }
 }
+
+///|
+test "dequant scales coefficients at the Qp' of a deep picture" {
+  // 12-bit QpBdOffsetY = 24, so QpY=40 gives Qp'Y=64, a legal value the old
+  // `qp > 63` guard silently skipped. The coefficients must change.
+  let c = [100, -200, 300, -400]
+  let before = c.copy()
+  @recon.dequant(c, None, 4, 64, 12, false)
+  assert_true(c != before)
+}
