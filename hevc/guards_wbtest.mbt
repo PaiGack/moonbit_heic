@@ -124,3 +124,19 @@ test "diff_cu_qp_delta_depth beyond the CTB size is refused" {
   let ok = PPS::{ ..PPS::empty(), diff_cu_qp_delta_depth: 6, }
   ignore(validate_pps_geometry(sps, ok))
 }
+
+///|
+test "slice header extension skip refuses a bit count that wraps Int32" {
+  let rbsp = b"\x00\x00\x00\x00\x00\x00\x00\x00"
+  // 0x20000000 * 8 = 2^33, which wraps to 0 in Int32. The old code skipped
+  // nothing and read the stop bit from the wrong place.
+  let refused = try {
+    ignore(skip_slice_header_extension(rbsp, 0x20000000, 0))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(refused)
+  // A valid skip lands exactly past the requested bytes.
+  assert_eq(skip_slice_header_extension(rbsp, 2, 0), 16)
+}

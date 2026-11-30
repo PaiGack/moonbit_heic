@@ -52,6 +52,8 @@ pub fn scaling_factor(Array[Array[ScalingFactors]], Int32, Int32, Bool, Bool, Bo
 
 pub fn se_seq(Bytes, Int32) -> Array[Int32]
 
+pub fn skip_slice_header_extension(Bytes, Int32, Int32) -> Int32 raise
+
 pub fn split_annex_b(Bytes) -> Array[NALUnit]
 
 pub fn split_hvcc(Bytes, Int32) -> Array[NALUnit]

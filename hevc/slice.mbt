@@ -486,10 +486,15 @@ pub fn parse_slice_header_rbsp(
 
   if pps.slice_header_extension_present {
     let n = c.ue_nonneg()
-    if n < 0 || n.to_int64() > rbsp.length().to_int64() {
+    // The field counts bytes, but `skip` takes bits. Check the bit budget
+    // in Int64 before narrowing: `n * 8` in Int32 wraps negative once n
+    // exceeds 2^28, making `skip` return without consuming the extension
+    // and desynchronising the CABAC start from the slice header.
+    let bits = n.to_int64() * 8L
+    if bits > rbsp.length().to_int64() * 8L - c.pos().to_int64() {
       raise Invalid
     }
-    c.skip(n * 8)
+    c.skip(bits.to_int())
   }
 
   // `slice_segment_header_extension` ends on a byte boundary, so the stop bit
@@ -746,4 +751,22 @@ pub fn parse_long_term_rps_probe(
     sps.used_by_curr_pic_lt.push(true)
   }
   parse_long_term_rps(GetBits::new(rbsp), sps)
+}
+
+///|
+/// Test hook: applies the slice-header-extension skip with the Int64 bit
+/// budget check, so the overflow at n > 2^28 can be exercised directly.
+pub fn skip_slice_header_extension(
+  rbsp : Bytes,
+  bytes : Int32,
+  pos : Int32,
+) -> Int32 raise Error {
+  let c = GetBits::new(rbsp)
+  c.skip(pos)
+  let bits = bytes.to_int64() * 8L
+  if bits > rbsp.length().to_int64() * 8L - c.pos().to_int64() {
+    raise Invalid
+  }
+  c.skip(bits.to_int())
+  c.pos()
 }
