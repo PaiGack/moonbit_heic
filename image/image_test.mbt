@@ -177,3 +177,12 @@ test "every irot angle composes with both imir axes" {
     }
   }
 }
+
+///|
+test "crop_aux extracts the aperture region of an alpha plane" {
+  // 4x1 alpha plane; crop columns 1..2. The extracted bytes must come from
+  // the offset region, not the top-left of the source.
+  let data = b"\x00\x10\x20\x30"
+  let rect = @image.Crop::new(2, 1, 1, 0)
+  assert_eq(@image.crop_aux(data, 4, 1, 1, rect).to_array(), [16, 32])
+}

@@ -357,11 +357,19 @@ pub fn render(input : RenderInput) -> @color.Rgba8 raise Error {
     sub_x=input.sub_sampling_x,
     sub_y=input.sub_sampling_y,
   )
+  let mut alpha = input.alpha
+  if input.crop_rect is Some(rect) && alpha is Some(a) {
+    alpha = Some(
+      crop_aux(a, input.width, input.height, 1L, rect) catch {
+        _ => raise InvalidGeometry
+      },
+    )
+  }
   match input.crop_rect {
     None => ()
     Some(rect) => img = crop(img, rect)
   }
-  match input.alpha {
+  match alpha {
     None => ()
     Some(a) => img = @color.apply_alpha(img, a)
   }
@@ -383,11 +391,20 @@ pub fn render16(input : RenderInput16) -> @color.Rgba16 raise Error {
     sub_x=input.sub_sampling_x,
     sub_y=input.sub_sampling_y,
   )
+  let mut alpha = input.alpha
+  if input.crop_rect is Some(rect) && alpha is Some(a) {
+    let bpp = if input.alpha_depth == 8 { 1L } else { 2L }
+    alpha = Some(
+      crop_aux(a, input.width, input.height, bpp, rect) catch {
+        _ => raise InvalidGeometry
+      },
+    )
+  }
   match input.crop_rect {
     None => ()
     Some(rect) => img = crop16(img, rect)
   }
-  match input.alpha {
+  match alpha {
     None => ()
     Some(a) => img = @color.apply_alpha16(img, a, input.alpha_depth)
   }
@@ -420,4 +437,20 @@ pub fn Crop::new(width : Int64, height : Int64, x : Int64, y : Int64) -> Crop {
 ///|
 pub fn Orientation::new(angle : Int32, mirror : Int32?) -> Orientation {
   { angle, mirror, }
+}
+
+///|
+/// Crop a full-size auxiliary plane (alpha) to the same clean aperture as
+/// the colour picture before compositing. `bpp` is 1 for 8-bit alpha and 2
+/// for 9..16-bit alpha. The aperture is defined in stored-picture pixels,
+/// so it must be applied to the alpha plane as well.
+pub fn crop_aux(
+  data : Bytes,
+  width : Int64,
+  height : Int64,
+  bpp : Int64,
+  rect : Crop,
+) -> Bytes raise TransformError {
+  let (cropped, _, _) = crop_pixels(data, width, height, bpp, rect)
+  cropped
 }

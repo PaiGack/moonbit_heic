@@ -347,6 +347,14 @@ pub fn yuv420p_to_rgba8(
     raise InvalidGeometry
   }
   let out_size = luma_size * 4L
+  // A 1<<20 by 1<<20 geometry passes the dimension checks above but its
+  // RGBA buffer needs 2^42 bytes. Narrowing before this guard would wrap
+  // into a small allocation while the loops below index by the full Int64
+  // size, writing out of bounds. The CLI cannot reach it today (the decoder
+  // caps total samples at 2^28), but this is a public entry point.
+  if out_size > 2147483647L {
+    raise InvalidGeometry
+  }
   let out = FixedArray::make(out_size.to_int(), b'\x00')
   for y in 0..<height.to_int() {
     let cy = y.to_int64() / sy
