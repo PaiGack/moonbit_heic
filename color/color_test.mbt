@@ -368,3 +368,32 @@ test "plane16_to_8 scales deep samples to their own depth" {
   let data = b"\x00\x00\x02\x00\x03\xff"
   assert_eq(@color.plane16_to_8(data, 10).to_array(), [0, 128, 255])
 }
+
+///|
+test "apply_alpha16 requires two bytes per pixel for deep alpha" {
+  let img = @color.Rgba16::{
+    width: 2,
+    height: 1,
+    data: Bytes::from_array(Array::make(16, b'\x00')),
+  }
+  // A 10-bit alpha plane must carry 2*2 = 4 bytes; 2 bytes would make
+  // read_be16 read past the end.
+  let short = b"\x00\x00"
+  assert_true(
+    try {
+      ignore(@color.apply_alpha16(img, short, 10))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  let ok = b"\x00\x00\x03\xff"
+  assert_true(
+    try {
+      ignore(@color.apply_alpha16(img, ok, 10))
+      true
+    } catch {
+      _ => false
+    },
+  )
+}

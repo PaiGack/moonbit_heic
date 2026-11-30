@@ -638,9 +638,12 @@ pub fn apply_alpha16(
   bit_depth : Int32,
 ) -> Rgba16 raise ColorError {
   let size = image.width * image.height
-  let scale = if bit_depth == 8 { 2L } else { 1L }
-  if alpha.length().to_int64() < size * scale ||
-    (bit_depth != 8 && (bit_depth < 9 || bit_depth > 16)) {
+  // 8-bit alpha uses one byte per pixel; 9..16-bit alpha uses two. The
+  // scales were swapped, so a valid 8-bit plane was rejected while a short
+  // deep plane passed and `read_be16(alpha, i*2)` read past the buffer.
+  let bytes_per_pixel = if bit_depth == 8 { 1L } else { 2L }
+  if (bit_depth != 8 && (bit_depth < 9 || bit_depth > 16)) ||
+    alpha.length().to_int64() < size * bytes_per_pixel {
     raise InvalidGeometry
   }
   let out = FixedArray::make(image.data.length(), b'\x00')
