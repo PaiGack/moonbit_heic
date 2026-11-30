@@ -41,6 +41,11 @@ fn crop_pixels(
   bpp : Int64,
   rect : Crop,
 ) -> (Bytes, Int64, Int64) raise TransformError {
+  // The pixel structs are pub(all); a caller can build one with a backing
+  // buffer shorter than its declared geometry. Never index past the buffer.
+  if w <= 0L || h <= 0L || data.length().to_int64() < w * h * bpp {
+    raise InvalidGeometry
+  }
   if rect.x < 0L ||
     rect.y < 0L ||
     rect.width <= 0L ||
