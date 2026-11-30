@@ -388,7 +388,7 @@ pub fn deblock_frame(
     ) {
     return Err(ShortPlane)
   }
-  if deblock_off || chroma_array_type == 0 {
+  if deblock_off {
     return Ok(())
   }
   let stride_y = w
@@ -482,8 +482,12 @@ fn deblock_edge(
       qp_c[g] = qp
     }
   }
-  // chroma
+  // chroma: monochrome pictures have no chroma planes; skip the chroma
+  // grid but keep the luma filtering above (8.7.2 still filters luma edges).
   for g in 0..<2 {
+    if chroma_array_type == 0 {
+      break
+    }
     if !on_c[g] {
       continue
     }

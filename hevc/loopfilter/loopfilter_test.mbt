@@ -194,3 +194,52 @@ test "filter_state_from_blocks accepts a real 4x4-raster state and refuses a sho
     is Err(@loopfilter.InvalidDimensions),
   )
 }
+
+///|
+test "monochrome deblocking still filters luma edges" {
+  // A 16x16 monochrome picture: cb/cr are empty, but luma edges at x=8
+  // must still be filtered. The old chroma_array_type==0 early return
+  // skipped luma deblocking entirely.
+  let planes = @loopfilter.Planes::{ y: Array::make(256, 0), cb: [], cr: [], }
+  // A mild step at x=8 stays inside the deblocking filter's beta threshold
+  // at qp=26, so the filter must actually move the edge samples.
+  for y in 0..<16 {
+    for x in 8..<16 {
+      planes.y[y * 16 + x] = 30
+    }
+  }
+  // No transform boundaries other than picture edges: mark all 8x8 blocks
+  // as filtering candidates.
+  let st = @loopfilter.filter_state(
+    16,
+    16,
+    3,
+    Array::make(4, 26),
+    Array::make(4, false),
+  )
+  let r = @loopfilter.deblock_frame(
+    planes,
+    st,
+    26,
+    0,
+    0,
+    false,
+    chroma_array_type=0,
+  )
+  assert_true(r is Ok(_))
+  // Compare against what deblock_off would have left: with the old early
+  // return, chroma_array_type=0 plus deblock_off=false produced no luma
+  // change either. Assert that the filtered output differs from the raw
+  // discontinuity at the edge.
+  let mut changed = 0
+  for y in 0..<16 {
+    for x in 0..<16 {
+      let v = planes.y[y * 16 + x]
+      let expected = if x < 8 { 0 } else { 30 }
+      if v != expected {
+        changed += 1
+      }
+    }
+  }
+  assert_true(changed > 0)
+}
