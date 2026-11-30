@@ -147,7 +147,12 @@ fn coeff_abs_level_remaining(
     }
   }
   let k = prefix - 3
-  let base = ((1 << k) + 2) << rice
+  // Prefix and rice both come from the stream. At k=28/rice=4 the old Int32
+  // expression wrapped to 0 or a small value, silently producing a wrong
+  // coefficient. Compute in Int64 and clamp to Int32 so an oversized level
+  // is rejected by the caller's range checks instead of aliasing a small one.
+  let base64 = ((1L << k) + 2L) << rice
+  let base = if base64 > 2147483647L { 2147483647 } else { base64.to_int() }
   if rng > 0 && prefix == limit {
     return match decode_bypass_bits(c, rng) {
       Ok(bits) => Ok(base + bits.reinterpret_as_int())
