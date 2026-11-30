@@ -255,7 +255,7 @@ function writeDoc(results, outPath) {
   lines.push("");
   lines.push(`- 官方工具：libheif 的 \`heif-convert\`（${versions.heifConvert}），命令 \`heif-convert --quiet -o <out.png> <input>\`，默认参数，不指定解码器插件。`);
   lines.push("- 本项目：MoonBit 原生 CLI `heic2png`（`moon build --target native` 产出的 `heic2png.exe`），命令 `heic2png -o <out.png> <input>`，默认 8-bit PNG。");
-  lines.push("- 覆盖 `testdata/` 下全部 `.heic` / `.heif` / `.HEIC` 文件；`manifest.tsv` 只是期望值参考，不参与转换。");
+  lines.push("- 覆盖 `testdata/` 下全部 `.heic` / `.heif` / `.HEIC` 文件；`manifest.tsv` 记录码流属性，退出码与备注以本次实测为准，不参与转换。");
   lines.push("- 官方工具若一个文件含多张顶层图，会输出 `out-1.png`、`out-2.png`…；优先取与本项目主图尺寸一致的一张，否则取第一张，张数与所选序号记在“官方张数”列。");
   lines.push("- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。两侧 PNG 按各自声明的 alpha 选 RGB / RGBA；当前成功出图的 fixture 两侧都是 color type 2，alpha 差异不计入上述指标。");
   lines.push("- 失败侧记录退出码与 stderr 首行；两侧退出码语义不同（官方 1 为失败，本项目 1/2/3 分别为输入/不支持/解码失败），失败不计算像素指标。");
@@ -291,7 +291,7 @@ function writeDoc(results, outPath) {
   lines.push("");
   lines.push("### 差异归因（按观察到的现象）");
   lines.push("");
-  lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。当前实现已覆盖多 slice / tiles / WPP、4:2:2/4:4:4 与多图层等早前的解码边界，逐文件见下表与 manifest 备注。`);
+  lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。当前实现已覆盖多 slice / tiles / WPP、4:2:2/4:4:4 与多图层等早前的解码边界；退出码与备注以本次实测为准，manifest.tsv 中的“not implemented”字样属于修复前遗留。逐文件见下表。`);
   lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。");
   lines.push("3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。");
   // Historical diagnosis, kept in step with docs/对齐官方实现方案.md §2.2:
@@ -350,7 +350,7 @@ function writeDoc(results, outPath) {
   lines.push("## 结论");
   lines.push("");
   lines.push("- 对照的结论按上表逐文件读取，不用聚合数字代替单张图的差异。");
-  lines.push("- 成功出图的差异应结合颜色类型、位深和 `manifest.tsv` 的码流属性解释：RGB/RGBA 与 alpha、位深归一化都会影响字节与指标，但不能替代逐像素 PSNR。");
+  lines.push("- 成功出图的差异应结合颜色类型、位深和 `manifest.tsv` 的码流属性解释：RGB/RGBA 与 alpha、位深归一化都会影响字节与指标，但不能替代逐像素 PSNR。逐文件“备注”列为 `manifest.tsv` 的码流属性；插件目录已补齐多 slice / tiles / WPP、4:4:4 与分层解码能力，是否仍失败以本次实测退出码为准。");
   lines.push("- 仅官方出图的条目反映本项目的解码范围限制，不是像素误差；两侧都失败的条目反映输入文件本身不可用。");
   lines.push("");
   fs.mkdirSync(path.dirname(outPath), { recursive: true });

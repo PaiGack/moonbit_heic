@@ -2,17 +2,17 @@ file	exit_code	note	heicinfo
 conformance/C001.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C002.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C003.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
-conformance/C004.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
+conformance/C004.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
 conformance/C005.heic	0		128x72 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 1.6KB
-conformance/C006.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | alpha | payload 108.9KB
-conformance/C007.heic	2	multi-slice / tiles / WPP are not implemented	2560x1440 | grid 2x2 of 4 tiles @ HEVC 8bit 4:2:0 | unspecified colour | payload 8B
-conformance/C008.heic	2	no readable primary image	invalid file
+conformance/C006.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | alpha | payload 108.9KB
+conformance/C007.heic	0		2560x1440 | grid 2x2 of 4 tiles @ HEVC 8bit 4:2:0 | unspecified colour | payload 8B
+conformance/C008.heic	0		invalid file
 conformance/C009.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C010.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C011.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 109.7KB
-conformance/C012.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
+conformance/C012.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
 conformance/C013.heic	0		300x300 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | clap 300x300+490+210 | payload 108.9KB
-conformance/C014.heic	2	no readable primary image	invalid file
+conformance/C014.heic	0		invalid file
 conformance/C015.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C016.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C017.heic	0		640x360 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 28.9KB
@@ -20,8 +20,8 @@ conformance/C018.heic	0		640x360 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified col
 conformance/C019.heic	0		640x360 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 28.9KB
 conformance/C020.heic	0		640x360 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 28.9KB
 conformance/C021.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
-conformance/C022.heic	2	multi-slice / tiles / WPP are not implemented	1440x960 | grid 2x2 of 4 tiles @ HEVC 8bit 4:2:0 | unspecified colour | payload 8B
-conformance/C023.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
+conformance/C022.heic	0		1440x960 | grid 2x2 of 4 tiles @ HEVC 8bit 4:2:0 | unspecified colour | payload 8B
+conformance/C023.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 121.1KB
 conformance/C024.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/C025.heic	0		128x72 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 1.5KB
 conformance/C026.heic	1	invalid HEIF container	invalid file
@@ -35,44 +35,44 @@ conformance/C034.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified co
 conformance/C036.heic	1	invalid HEIF container	invalid file
 conformance/C037.heic	1	invalid HEIF container	invalid file
 conformance/C038.heic	1	invalid HEIF container	invalid file
-conformance/C039.heic	2	no readable primary image	invalid file
+conformance/C039.heic	0		invalid file
 conformance/C040.heic	0		1024x576 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 75.9KB
 conformance/C041.heic	1	invalid HEIF container	invalid file
 conformance/C042.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | imir=0 | payload 108.9KB
 conformance/C043.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 130.1KB
-conformance/C044.heic	2	no readable primary image	brand 'mif2' is not a HEVC image
-conformance/C045.heic	2	multi-slice / tiles / WPP are not implemented	1024x768 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 153.1KB
+conformance/C044.heic	0		brand 'mif2' is not a HEVC image
+conformance/C045.heic	0		1024x768 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 153.1KB
 conformance/C046.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 130.1KB
-conformance/C047.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 109.8KB
-conformance/C048.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 109.8KB
-conformance/C049.heic	2	multi-slice / tiles / WPP are not implemented	1920x1080 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 402.4KB
-conformance/C050.heic	2	multi-slice / tiles / WPP are not implemented	1280x960 | hvc1 @ HEVC Main Still Picture 8bit 4:2:0 | unspecified colour | payload 388.7KB
+conformance/C047.heic	0		1280x720 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 109.8KB
+conformance/C048.heic	0		1280x720 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 109.8KB
+conformance/C049.heic	0		1920x1080 | hvc1 @ HEVC Range Extensions 8bit 4:2:0 | unspecified colour | payload 402.4KB
+conformance/C050.heic	0		1280x960 | hvc1 @ HEVC Main Still Picture 8bit 4:2:0 | unspecified colour | payload 388.7KB
 conformance/C051.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
-conformance/C052.heic	2	multi-slice / tiles / WPP are not implemented	1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | alpha | payload 108.9KB
+conformance/C052.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | alpha | payload 108.9KB
 conformance/C053.heic	0		1024x512 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 6.8KB
 conformance/MIAF001.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
-conformance/MIAF002.heic	2	multi-slice / tiles / WPP are not implemented	2048x2048 | hvc1 @ HEVC Range Extensions 10bit 4:2:0 | unspecified colour | payload 7.8KB
-conformance/MIAF003.heic	2	chroma format 3 (4:2:0 only)	2048x2048 | hvc1 @ HEVC Range Extensions 8bit 4:4:4 | unspecified colour | payload 12.6KB
+conformance/MIAF002.heic	0		2048x2048 | hvc1 @ HEVC Range Extensions 10bit 4:2:0 | unspecified colour | payload 7.8KB
+conformance/MIAF003.heic	0		2048x2048 | hvc1 @ HEVC Range Extensions 8bit 4:4:4 | unspecified colour | payload 12.6KB
 conformance/MIAF004.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/MIAF005.heic	0		1280x720 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 108.9KB
 conformance/MIAF006.heic	0		1920x1440 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 185.5KB
 conformance/MIAF007.heic	0		640x360 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | imir=0 | irot=-90 | clap 640x360+320+180 | payload 108.9KB
-conformance/multilayer001.heic	3	cannot parse the HEVC access unit	1024x512 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 17.4KB
-conformance/multilayer002.heic	3	cannot parse the HEVC access unit	512x256 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 3.9KB
+conformance/multilayer001.heic	0		1024x512 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 17.4KB
+conformance/multilayer002.heic	0		512x256 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 3.9KB
 conformance/multilayer003.heic	0		1024x512 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 6.8KB
 conformance/multilayer004.heic	2	no readable primary image	unsupported image
-conformance/multilayer005.heic	3	cannot parse the HEVC access unit	512x256 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 3.7KB
-camera/IMG_1034.heic	2	multi-slice / tiles / WPP are not implemented	4032x3024 | grid 6x8 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | payload 8B
-camera/IMG_2927.HEIC	2	multi-slice / tiles / WPP are not implemented	3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
-camera/IMG_2928.HEIC	2	multi-slice / tiles / WPP are not implemented	3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
-camera/IMG_2929.HEIC	2	multi-slice / tiles / WPP are not implemented	3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
+conformance/multilayer005.heic	0		512x256 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 3.7KB
+camera/IMG_1034.heic	0		4032x3024 | grid 6x8 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | payload 8B
+camera/IMG_2927.HEIC	0		3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
+camera/IMG_2928.HEIC	0		3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
+camera/IMG_2929.HEIC	0		3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 1.9KB | xmp 2.5KB | payload 8B
 camera/IllegalArgumentException.HeifReader.processBoxes.heif	1	invalid HEIF container	invalid file
-camera/Issue 263 dotnet.heic	2	multi-slice / tiles / WPP are not implemented	/tmp/heic-samples/more/Issue 263 dotnet.heic: 4032x3024 | grid 6x8 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | irot=-270 | exif 2.1KB | xmp 2.6KB | payload 8B
+camera/Issue 263 dotnet.heic	0		/tmp/heic-samples/more/Issue 263 dotnet.heic: 4032x3024 | grid 6x8 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | irot=-270 | exif 2.1KB | xmp 2.6KB | payload 8B
 camera/Issue 437 (dotnet).heic	0		/tmp/heic-samples/more/Issue 437 (dotnet).heic: 4000x1848 | grid 4x8 of 32 tiles @ HEVC 8bit 4:2:0 | BT.470BG full-range | exif 724B | xmp 1.8KB | payload 8B
 camera/Issue 487.heic	0		/tmp/heic-samples/more/Issue 487.heic: 4032x3024 | grid 6x8 of 48 tiles @ HEVC 8bit 4:2:0 | unspecified colour | irot=-270 | exif 758B | payload 8B
 camera/NegativeArraySizeException.HeifReader.processBoxes.heif	1	invalid HEIF container	invalid file
 camera/NegativeArraySizeException.ItemInfoBox.init.heif	1	invalid HEIF container	invalid file
 camera/NullPointerException.HeifPictureHandler.processBox.heif	3	cannot parse the HEVC access unit	1440x960 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 8B
 camera/cheers_1440x960.heic	0		1440x960 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 37.0KB
-camera/exif-at-eof.heic	2	multi-slice / tiles / WPP are not implemented	3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 2.1KB | xmp 866B | payload 8B
-libheif/example.heic	2	multi-slice / tiles / WPP are not implemented	1280x854 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 325.8KB
+camera/exif-at-eof.heic	0		3024x4032 | grid 8x6 of 48 tiles @ HEVC 8bit 4:2:0 | ICC profile | exif 2.1KB | xmp 866B | payload 8B
+libheif/example.heic	0		1280x854 | hvc1 @ HEVC Main 8bit 4:2:0 | unspecified colour | payload 325.8KB
