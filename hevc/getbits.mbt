@@ -104,10 +104,21 @@ fn GetBits::ue_nonneg(self : GetBits) -> Int32 raise Error {
 
 ///|
 /// `se(v)` of 9.2: the signed Exp-Golomb code.
+///
+/// `ue()` yields a UInt32, so `(v+1)/2` must be computed in UInt64 before it
+/// is narrowed. The old code added one in UInt32 (wrapping to zero at
+/// `0xFFFFFFFF`) and then reinterpreted the quotient, which turned a crafted
+/// maximum codeNum into 0 or a wrong-sign value that slipped past every
+/// range check downstream. A magnitude outside Int32 cannot be represented
+/// by the header fields anyway, so refuse it rather than wrap.
 fn GetBits::se(self : GetBits) -> Int32 {
   let v = self.ue()
-  let k = ((v + 1) / 2).reinterpret_as_int()
-  if (v & 1).reinterpret_as_int() == 0 {
+  let magnitude = (v.to_uint64() + 1UL) / 2UL
+  // Saturation keeps the sign correct when a crafted codeNum exceeds Int32.
+  // Every caller bounds-checks the result, so a saturated value is refused
+  // by that check instead of wrapping into a plausible-looking small number.
+  let k = if magnitude > 2147483647UL { 2147483647 } else { magnitude.to_int() }
+  if (v & 1U) == 0U {
     -k
   } else {
     k

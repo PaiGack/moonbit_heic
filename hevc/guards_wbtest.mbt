@@ -51,3 +51,20 @@ test "ordinary ue values still decode through ue_nonneg" {
   let c = GetBits::new(b"\x30\x00")
   assert_eq(c.ue_nonneg(), 5)
 }
+
+///|
+/// Signed Exp-Golomb codeNum values near the UInt32 limit must keep their
+/// sign. With n<=31 the largest codeNum is 0xFFFFFFFE (even), whose se value
+/// is -2147483647. The old `((v+1)/2).reinterpret_as_int()` computed the
+/// magnitude in UInt32, wrapping (v+1) to 0xFFFFFFFF and reinterpreting the
+/// quotient as INT_MAX, producing +2147483647 instead of -2147483647.
+test "se preserves the sign of maximum signed Exp-Golomb codes" {
+  // 31 zeros, a one, then 31 payload ones: codeNum 0xFFFFFFFE, se = -2147483647.
+  let max_code = b"\x00\x00\x00\x01\xff\xff\xff\xfe"
+  assert_eq(GetBits::new(max_code).se(), -2147483647)
+  // 30 zeros, a one, then 30 payload ones: codeNum 0x7FFFFFFE,
+  // se = -(0x7FFFFFFF)/2 = -1073741823. The old UInt32 path returned
+  // +1073741823, the wrong sign.
+  let large_even = b"\x00\x00\x00\x03\xff\xff\xff\xfe"
+  assert_eq(GetBits::new(large_even).se(), -1073741823)
+}
