@@ -605,7 +605,9 @@ pub fn yuv420p_to_rgba16(
         max_y,
       )
       let (r, g, b) = if mono {
-        let g = yv * 65535 / max_y
+        // At 16 bits `yv * 65535` overflows Int32 for any sample above
+        // 32767. Scale in Int64 and clamp to the 16-bit output range.
+        let g = clamp_to(yv.to_int64() * 65535L / max_y.to_int64(), 65535L)
         (g, g, g)
       } else {
         yuv_to_rgb_scaled(

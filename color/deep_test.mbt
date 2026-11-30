@@ -83,3 +83,28 @@ test "16-bit alpha is composited, then rounded to 8-bit JPEG samples" {
   assert_eq(eight.data[0], 130)
   assert_eq(eight.data[3], 255)
 }
+
+///|
+test "16-bit monochrome scales without Int32 overflow" {
+  let desc = @color.ColorDescription::new(1, 1, true)
+  // Full-range 16-bit mono at 40000: the old Int32 `yv * 65535` wrapped
+  // negative and wrote a wrong grey value.
+  let y = grey_plane(40000, 1)
+  let grey = @color.yuv420p_to_rgba16(
+    desc,
+    y,
+    b"",
+    b"",
+    1,
+    1,
+    16,
+    16,
+    sub_x=0,
+    sub_y=0,
+  )
+  let g = be16(grey.data, 0)
+  assert_true(g > 30000)
+  assert_true(g <= 65535)
+  assert_eq(be16(grey.data, 2), g)
+  assert_eq(be16(grey.data, 4), g)
+}
