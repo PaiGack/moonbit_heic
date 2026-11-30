@@ -169,13 +169,18 @@ function compareOne(rel, force, extraOfficialArgs) {
   const result = { file: rel, official: off, project: proj, comparison: {} };
   if (off.rawRgb && proj.rawRgb) {
     if (off.width === proj.width && off.height === proj.height) {
+      const rgb = compareRgb(off.rawRgb, proj.rawRgb);
+      const alpha = off.rawAlpha && proj.rawAlpha
+        ? compareRgb(off.rawAlpha, proj.rawAlpha)
+        : null;
+      // JSON.stringify(Infinity) is null; store the exact-match marker as a
+      // string so results.json, --report and --doc all show "∞", not "—".
+      const serialisable = (c) => c && c.psnr === Infinity ? { ...c, psnr: "∞" } : c;
       result.comparison = {
         kind: "both-ok",
         dimsMatch: true,
-        ...compareRgb(off.rawRgb, proj.rawRgb),
-        alpha: off.rawAlpha && proj.rawAlpha
-          ? compareRgb(off.rawAlpha, proj.rawAlpha)
-          : null,
+        ...serialisable(rgb),
+        alpha: serialisable(alpha),
       };
     } else {
       result.comparison = {
@@ -200,7 +205,7 @@ function compareOne(rel, force, extraOfficialArgs) {
 
 ///|
 function fmt(v, digits = 2) {
-  if (v === Infinity) return "∞";
+  if (v === Infinity || v === "Infinity" || v === "∞") return "∞";
   if (v === null || v === undefined) return "—";
   return Number(v).toFixed(digits);
 }
@@ -241,7 +246,7 @@ function writeDoc(results, outPath) {
     node: process.version,
   };
   const lines = [];
-  lines.push("<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 4 条与分组说明是手写补的，重跑时保留在本脚本里 -->");
+  lines.push("<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 3、4 条与分组说明是手写补的，重跑时保留在本脚本里 -->");
   lines.push("# testdata 图片：官方 libheif 与本项目 heic2png 逐一对照");
   lines.push("");
   lines.push(`生成时间：${versions.date}`);
@@ -252,7 +257,7 @@ function writeDoc(results, outPath) {
   lines.push("- 本项目：MoonBit 原生 CLI `heic2png`（`moon build --target native` 产出的 `heic2png.exe`），命令 `heic2png -o <out.png> <input>`，默认 8-bit PNG。");
   lines.push("- 覆盖 `testdata/` 下全部 `.heic` / `.heif` / `.HEIC` 文件；`manifest.tsv` 只是期望值参考，不参与转换。");
   lines.push("- 官方工具若一个文件含多张顶层图，会输出 `out-1.png`、`out-2.png`…；优先取与本项目主图尺寸一致的一张，否则取第一张，张数与所选序号记在“官方张数”列。");
-  lines.push("- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。官方默认输出 RGB，本项目默认输出 RGBA，alpha 差异不计入上述指标。");
+  lines.push("- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。两侧 PNG 按各自声明的 alpha 选 RGB / RGBA；当前成功出图的 fixture 两侧都是 color type 2，alpha 差异不计入上述指标。");
   lines.push("- 失败侧记录退出码与 stderr 首行；两侧退出码语义不同（官方 1 为失败，本项目 1/2/3 分别为输入/不支持/解码失败），失败不计算像素指标。");
   lines.push("- 本表**只用于诊断**：脚本没有 `--check`，不把任何一次 PSNR 固定成基线。验收按阶段看受影响的指标组（颜色组 / 旋转组 / 几何组 / 容器组 / 回归组，分组定义在 `scripts/compare_groups.json`，口径见 `docs/对齐官方实现方案.md` §1），用 `--report` 出分组摘要：");
   lines.push("  ```bash");
@@ -287,16 +292,15 @@ function writeDoc(results, outPath) {
   lines.push("### 差异归因（按观察到的现象）");
   lines.push("");
   lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。`);
-  lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理；官方默认输出 RGB，项目输出 RGBA。");
-  lines.push("3. **不是色度插值**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 分别为 42.13 / 43.32 / 6.83 / 12.91 dB，与默认参数完全相同；所以上述 42 dB 量级差异不能用“最近邻 vs 双线性”解释。");
+  lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。");
+  lines.push("3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。");
   // Historical diagnosis, kept in step with docs/对齐官方实现方案.md §2.2:
-  // before the orientation fix, rotating the project output by 180° brought
-  // C042 / Issue 487 back to the ordinary 42 dB / near-identical level. The
-  // direction mapping has since been fixed (`image/top.mbt`, 90/270 swapped
-  // back, `imir` axis=0 → flip y), pending a full official re-run.
+  // 180° rotation of the pre-fix project output singled out direction
+  // mapping as the cause. The current run confirms C042 at 42.13 dB and
+  // Issue 487 pixel-identical after also honouring its explicit VUI.
   // Also mirrored in docs/testdata-官方工具对照.md 差异归因第 4 条 — keep equal.
-  lines.push("4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。代码已按此修正并通过合成图测试，但本表仍为修复前快照，需重跑官方对照确认 PSNR ≥ 45 dB；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。");
-  lines.push("5. **主图选择（已修，待复测）**：`conformance/C005.heic` 没有标记 primary，修复前官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；转换入口已改用 `display_image()`，本地实测输出 1280×720。本表为修复前快照，重跑后几何应一致。");
+  lines.push("4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。复测后 C042 为 42.13 dB，Issue 487 因 SPS VUI 的 BT.601 full-range 声明被尊重而与官方逐像素一致；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。");
+  lines.push("5. **主图选择（已修并复测）**：`conformance/C005.heic` 没有标记 primary，修复前官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；转换入口已改用 `display_image()`，复测为 1280×720 且几何一致。");
   lines.push("6. **元数据语义**：官方默认丢弃 alpha 与 ICC/Exif，按 RGB 写出；本项目把 `auxC` alpha 合成为 RGBA，并把 ICC 原样写进 `iCCP`。字节不可能相同，alpha 也不参与上述 PSNR。");
   lines.push("");
   lines.push("## 逐文件结果");
@@ -421,9 +425,9 @@ function printPlan(results) {
 ///|
 function main() {
   const argv = args();
-  // HEIC_COMPARE_SKIP turns the "no heif-convert here" exit 2 into exit 0
-  // **only for that reason**: a genuine comparison failure still fails. It
-  // exists so CI can prove the skip path without the reference tool.
+  // HEIC_COMPARE_SKIP is a single, tool-independent path: "do not run the
+  // pixel comparison here". CI uses it on machines with and without libheif,
+  // so the message and exit status must not depend on local installations.
   const skip = !!process.env.HEIC_COMPARE_SKIP;
   const noDoc = argv.includes("--no-doc");
   const reportPath = optionValue(argv, "--report", null);
@@ -452,14 +456,15 @@ function main() {
   }
 
   // Nothing below this line can run honestly without the reference tool and
-  // the CLI, so say so and stop before writing anything to WORK: a half-filled
-  // results.json reads as "compared, and this is what we saw".
+  // the CLI. Stop before touching WORK: a half-filled results.json reads as
+  // "compared, and this is what we saw". The skip path is checked first and
+  // is identical whether or not the tools happen to be installed.
   const missing = toolsMissing();
-  if (missing.length > 0) {
-    const lines = [
-      "compare_official: 跳过像素对照，缺少依赖：",
-      ...missing.map((m) => `  - ${m.tool}：${m.fix}`),
-    ];
+  if (skip || missing.length > 0) {
+    const lines = ["compare_official: 跳过像素对照。"];
+    if (!skip) {
+      lines.push("缺少依赖：", ...missing.map((m) => `  - ${m.tool}：${m.fix}`));
+    }
     let existing = 0;
     try {
       existing = readResults().length;
@@ -469,15 +474,11 @@ function main() {
     } else {
       lines.push(`没有可用的 ${RESULTS}，本次未生成任何结果文件。`);
     }
-    if (skip) {
-      lines.push("HEIC_COMPARE_SKIP=1：按设计跳过，退出码 0。");
-    } else {
-      lines.push("想显式跳过并保留退出码 0：HEIC_COMPARE_SKIP=1（CI 里就是这么用的）。");
-    }
+    lines.push("HEIC_COMPARE_SKIP=1：按设计跳过，退出码 0。");
     const text = lines.join("\n");
     if (skip) {
       console.log(text);
-      process.exit(0);
+      return;
     }
     console.error(text);
     process.exit(2);

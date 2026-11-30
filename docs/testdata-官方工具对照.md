@@ -1,7 +1,7 @@
-<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 4 条与分组说明是手写补的，重跑时保留在本脚本里 -->
+<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 3、4 条与分组说明是手写补的，重跑时保留在本脚本里 -->
 # testdata 图片：官方 libheif 与本项目 heic2png 逐一对照
 
-生成时间：2026-11-29T07:02:19.199Z
+生成时间：2026-11-30T03:37:57.630Z
 
 ## 对照方法
 
@@ -9,7 +9,7 @@
 - 本项目：MoonBit 原生 CLI `heic2png`（`moon build --target native` 产出的 `heic2png.exe`），命令 `heic2png -o <out.png> <input>`，默认 8-bit PNG。
 - 覆盖 `testdata/` 下全部 `.heic` / `.heif` / `.HEIC` 文件；`manifest.tsv` 只是期望值参考，不参与转换。
 - 官方工具若一个文件含多张顶层图，会输出 `out-1.png`、`out-2.png`…；优先取与本项目主图尺寸一致的一张，否则取第一张，张数与所选序号记在“官方张数”列。
-- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。官方默认输出 RGB，本项目默认输出 RGBA，alpha 差异不计入上述指标。
+- 两侧 PNG 用纯 JS 解码（支持 8/16 bit、RGB/RGBA），16 bit 样本归一到 8 bit 后，只比较 RGB 三通道：PSNR（8-bit 满量程）、MAE、单通道最大绝对差、有任一通道不同的像素占比。两侧 PNG 按各自声明的 alpha 选 RGB / RGBA；当前成功出图的 fixture 两侧都是 color type 2，alpha 差异不计入上述指标。
 - 失败侧记录退出码与 stderr 首行；两侧退出码语义不同（官方 1 为失败，本项目 1/2/3 分别为输入/不支持/解码失败），失败不计算像素指标。
 - 本表**只用于诊断**：脚本没有 `--check`，不把任何一次 PSNR 固定成基线。验收按阶段看受影响的指标组（颜色组 / 旋转组 / 几何组 / 容器组 / 回归组，分组定义在 `scripts/compare_groups.json`，口径见 `docs/对齐官方实现方案.md` §1），用 `--report` 出分组摘要：
   ```bash
@@ -39,15 +39,15 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 ## 汇总
 
 共 77 个文件：两侧都出图 33，仅官方出图 28，仅本项目出图 0，两侧都失败 16。
-两侧都出图且几何一致 33 张，其中 RGB 完全相同 1 张，PSNR ≥ 45 dB 1 张，PSNR < 45 dB 32 张；几何不一致 0 张；官方输出多张顶层图的文件 29 个。
+两侧都出图且几何一致 33 张，其中 RGB 完全相同 2 张，PSNR ≥ 45 dB 0 张，PSNR < 45 dB 33 张；几何不一致 0 张；官方输出多张顶层图的文件 29 个。
 
 ### 差异归因（按观察到的现象）
 
 1. **能力边界**：28 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
-2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理；官方默认输出 RGB，项目输出 RGBA。
-3. **不是色度插值**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 分别为 42.13 / 43.32 / 6.83 / 12.91 dB，与默认参数完全相同；所以上述 42 dB 量级差异不能用“最近邻 vs 双线性”解释。
-4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。代码已按此修正并通过合成图测试，但本表仍为修复前快照，需重跑官方对照确认 PSNR ≥ 45 dB；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。
-5. **主图选择（已修，待复测）**：`conformance/C005.heic` 没有标记 primary，修复前官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；转换入口已改用 `display_image()`，本地实测输出 1280×720。本表为修复前快照，重跑后几何应一致。
+2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。
+3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。
+4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。复测后 C042 为 42.13 dB，Issue 487 因 SPS VUI 的 BT.601 full-range 声明被尊重而与官方逐像素一致；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。
+5. **主图选择（已修并复测）**：`conformance/C005.heic` 没有标记 primary，修复前官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；转换入口已改用 `display_image()`，复测为 1280×720 且几何一致。
 6. **元数据语义**：官方默认丢弃 alpha 与 ICC/Exif，按 RGB 写出；本项目把 `auxC` alpha 合成为 RGBA，并把 ICC 原样写进 `iCCP`。字节不可能相同，alpha 也不参与上述 PSNR。
 
 ## 逐文件结果
@@ -66,8 +66,8 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | camera/IMG_2928.HEIC | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_2928.HEIC: multi-slice / tiles / WPP are not implemented |
 | camera/IMG_2929.HEIC | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/IMG_2929.HEIC: multi-slice / tiles / WPP are not implemented |
 | camera/Issue 263 dotnet.heic | 2 | ✅ 0 | ❌ 2 | 1 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: camera/Issue 263 dotnet.heic: multi-slice / tiles / WPP are not implemented |
-| camera/Issue 437 (dotnet).heic | 0 | ✅ 0 | ✅ 0 | 1 | 4000×1848 | ∞ | 0.00 | 0 | 0.0% |  |
-| camera/Issue 487.heic | 0 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | 12.11 | 48.96 | 255 | 100.0% |  |
+| camera/Issue 437 (dotnet).heic | 0 | ✅ 0 | ✅ 0 | 1 | 4000×1848 | — | 0.00 | 0 | 0.0% |  |
+| camera/Issue 487.heic | 0 | ✅ 0 | ✅ 0 | 1 | 3024×4032 | ∞ | 0.00 | 0 | 0.0% |  |
 | camera/NegativeArraySizeException.HeifReader.processBoxes.heif | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: Could not read HEIF/AVIF file: Invalid input: Invalid box size: Box si；项目: heic2png: camera/NegativeArraySizeException.HeifReader.processBoxes.he |
 | camera/NegativeArraySizeException.ItemInfoBox.init.heif | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: Could not read HEIF/AVIF file: Invalid input: Unexpected end of file；项目: heic2png: camera/NegativeArraySizeException.ItemInfoBox.init.heif: inv |
 | camera/NullPointerException.HeifPictureHandler.processBox.heif | 3 | ❌ 1 | ❌ 3 | — | — | — | — | — | — | cannot parse the HEVC access unit；官方: Could not decode image: Decoder plugin generated an error: Unexpected ；项目: heic2png: camera/NullPointerException.HeifPictureHandler.processBox.he |
@@ -115,7 +115,7 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | conformance/C039.heic | 2 | ✅ 1 | ❌ 2 | 2 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C039.heic: no readable display image；官方 2 张，取第 1 张 |
 | conformance/C040.heic | 0 | ✅ 0 | ✅ 0 | 5 | 1024×576 | 42.13 | 1.49 | 8 | 98.9% | 官方 5 张，取第 5 张 |
 | conformance/C041.heic | 1 | ❌ 1 | ❌ 1 | — | — | — | — | — | — | invalid HEIF container；官方: File doesn't contain any images；项目: heic2png: conformance/C041.heic: invalid HEIF container |
-| conformance/C042.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 6.83 | 100.08 | 255 | 100.0% |  |
+| conformance/C042.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/C043.heic | 0 | ✅ 1 | ✅ 0 | 1 | 1280×720 | 42.15 | 1.48 | 8 | 99.0% |  |
 | conformance/C044.heic | 2 | ✅ 1 | ❌ 2 | 1 | — | — | — | — | — | no readable primary image；项目: heic2png: conformance/C044.heic: no readable display image |
 | conformance/C045.heic | 2 | ✅ 0 | ❌ 2 | 4 | — | — | — | — | — | multi-slice / tiles / WPP are not implemented；项目: heic2png: conformance/C045.heic: multi-slice / tiles / WPP are not implemented；官方 4 张，取第 1 张 |
@@ -193,7 +193,7 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 - `conformance/C041.heic`：两侧都失败；官方：File doesn't contain any images；项目：heic2png: conformance/C041.heic: invalid HEIF container
 - `conformance/multilayer004.heic`：两侧都失败；官方：Could not decode image: Error while loading plugin: No decoding plugin installed for this compression format: AVC (a suitable decoder plugin is openh264)；项目：heic2png: conformance/multilayer004.heic: no readable display image
 - `camera/cheers_1440x960.heic`：PSNR 39.13 dB，最大差 29，差异像素 99.7%
-- `camera/Issue 487.heic`：PSNR 12.11 dB，最大差 255，差异像素 100.0%
+- `camera/Issue 437 (dotnet).heic`：PSNR — dB，最大差 0，差异像素 0.0%
 - `conformance/C001.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C002.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C003.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
@@ -213,7 +213,7 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 - `conformance/C025.heic`：PSNR 42.25 dB，最大差 8，差异像素 97.6%
 - `conformance/C034.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C040.heic`：PSNR 42.13 dB，最大差 8，差异像素 98.9%
-- `conformance/C042.heic`：PSNR 6.83 dB，最大差 255，差异像素 100.0%
+- `conformance/C042.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%
 - `conformance/C043.heic`：PSNR 42.15 dB，最大差 8，差异像素 99.0%
 - `conformance/C046.heic`：PSNR 42.15 dB，最大差 8，差异像素 99.0%
 - `conformance/C051.heic`：PSNR 42.13 dB，最大差 8，差异像素 99.2%

@@ -125,7 +125,7 @@ export function formatReport(summary, meta = {}) {
     lines.push("| 文件 | 状态 | PSNR (dB) | MAE | 最大差 | 差异像素 | 尺寸（官方/本项目） | color type（官方/本项目） |");
     lines.push("|---|---|---:|---:|---:|---:|---|---|");
     for (const r of g.rows) {
-      const num = (v, d = 2) => (v === null || v === undefined ? "—" : v === Infinity ? "∞" : Number(v).toFixed(d));
+      const num = (v, d = 2) => (v === null || v === undefined ? "—" : v === Infinity || v === "∞" ? "∞" : Number(v).toFixed(d));
       const dim = (w, h) => (typeof w === "number" && typeof h === "number" ? `${w}×${h}` : "—");
       const dims = r.width === null
         ? r.status === "geometry" ? (r.note || "不一致") : "—"
@@ -138,8 +138,9 @@ export function formatReport(summary, meta = {}) {
       );
     }
     if (pixels.length > 0) {
-      const best = Math.max(...pixels.map((r) => (r.psnr === Infinity ? Infinity : r.psnr)));
-      const worst = Math.min(...pixels.map((r) => r.psnr));
+      const score = (v) => v === "∞" ? Infinity : v;
+      const best = Math.max(...pixels.map((r) => score(r.psnr)));
+      const worst = Math.min(...pixels.map((r) => score(r.psnr)));
       lines.push("");
       lines.push(`- 可逐像素比较 ${pixels.length} 张，本次 PSNR 区间 ${worst === Infinity ? "∞" : worst.toFixed(2)} … ${best === Infinity ? "∞" : best.toFixed(2)} dB（只是读数，不是基线）。`);
     }

@@ -26,6 +26,10 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'compare_official.mjs');
 
+/// A PATH that cannot resolve the reference decoder, for tests that must not
+/// depend on whether `heif-convert` happens to be installed on this machine.
+const noOfficialToolEnv = () => ({ PATH: mkdtempSync(join(tmpdir(), 'empty-path-')) });
+
 /// A fake `results.json` shaped like the one compare_official.mjs writes.
 function fakeResults() {
   return [
@@ -158,7 +162,7 @@ test('plan flags a group entry that names a file testdata does not have', () => 
 });
 
 test('without heif-convert the script skips with a clear exit code and writes nothing', () => {
-  const { code, err, work } = run([]);
+  const { code, err, work } = run([], noOfficialToolEnv());
   assert.equal(code, 2);
   assert.match(err, /跳过像素对照/);
   assert.match(err, /heif-convert/);
@@ -167,10 +171,11 @@ test('without heif-convert the script skips with a clear exit code and writes no
   assert.equal(existsSync(join(work, 'results.json')), false);
 });
 
-test('HEIC_COMPARE_SKIP turns the missing-tool skip into exit 0, still writing nothing', () => {
+test('HEIC_COMPARE_SKIP skips the comparison with exit 0, still writing nothing', () => {
   const { code, out, work } = run([], { HEIC_COMPARE_SKIP: '1' });
   assert.equal(code, 0);
   assert.match(out, /跳过像素对照/);
+  assert.match(out, /HEIC_COMPARE_SKIP=1/);
   assert.equal(existsSync(join(work, 'results.json')), false);
 });
 
