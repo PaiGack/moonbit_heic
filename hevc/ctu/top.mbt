@@ -1236,20 +1236,26 @@ fn pcm_sample(
       }
     }
   }
-  let sw = 2
-  let sh = 2
-  let cs = size / 2
-  for c_idx in 1..<3 {
-    let plane = if c_idx == 1 { st.planes.cb } else { st.planes.cr }
-    for j in 0..<cs {
-      for i in 0..<cs {
-        let v = read_bits(depth_c)
-        if v < 0 {
-          return Err(BadBin)
-        }
-        let idx = (y / sh + j) * st.planes.stride_c + x / sw + i
-        if idx >= 0 && idx < plane.length() {
-          plane[idx] = v << scale_c
+  // 8.4.4.1 codes `size` x `size` samples for each component. The old
+  // hard-coded 4:2:0 geometry read only (size/2)^2 chroma samples on a 4:4:4
+  // picture, leaving the lower-right chroma unwritten and computing the
+  // CABAC restart offset from too few bits.
+  let sw = if st.params.chroma_array_type == 3 { 1 } else { 2 }
+  let sh = if st.params.chroma_array_type == 3 { 1 } else { 2 }
+  let cs = if st.params.chroma_array_type == 3 { size } else { size / 2 }
+  if st.params.chroma_array_type != 0 {
+    for c_idx in 1..<3 {
+      let plane = if c_idx == 1 { st.planes.cb } else { st.planes.cr }
+      for j in 0..<cs {
+        for i in 0..<cs {
+          let v = read_bits(depth_c)
+          if v < 0 {
+            return Err(BadBin)
+          }
+          let idx = (y / sh + j) * st.planes.stride_c + x / sw + i
+          if idx >= 0 && idx < plane.length() {
+            plane[idx] = v << scale_c
+          }
         }
       }
     }
