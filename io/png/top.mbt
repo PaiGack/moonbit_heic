@@ -72,24 +72,19 @@ fn u32be(value : UInt32) -> Bytes {
 
 ///|
 fn chunk(typ : Bytes, data : Bytes) -> Bytes {
-  let crc_input : Array[Byte] = []
-  for b in typ {
-    crc_input.push(b)
-  }
-  for b in data {
-    crc_input.push(b)
-  }
+  // Compute the CRC over type+data without first building a second full-size
+  // copy: crc32 takes a Bytes, so concatenate once and reuse it for both the
+  // CRC and the emitted chunk. The old code copied `data` twice, which for
+  // an iCCP carrying a large profile could double the peak allocation.
+  let body = typ + data
   let parts : Array[Byte] = []
   for b in u32be(data.length().reinterpret_as_uint()) {
     parts.push(b)
   }
-  for b in typ {
+  for b in body {
     parts.push(b)
   }
-  for b in data {
-    parts.push(b)
-  }
-  for b in u32be(crc32(Bytes::from_array(crc_input))) {
+  for b in u32be(crc32(body)) {
     parts.push(b)
   }
   Bytes::from_array(parts)
@@ -213,6 +208,13 @@ fn encode_raw(
   match options.icc {
     None => ()
     Some(profile) => {
+      // A HEIF `colr`/`prof` box is attacker-controlled and has no size cap.
+      // PNG's iCCP chunk carries a 32-bit length but a profile we cannot
+      // encode is refused rather than amplified into several Int32-sized
+      // allocations. 16 MiB matches the JPEG APP2 segment limit below.
+      if profile.length() > 16 * 1024 * 1024 {
+        raise InvalidImage
+      }
       // Profile name: an empty name is legal, so the payload is a single NUL,
       // a zero compression method byte, then the compressed profile.
       let iccp : Array[Byte] = [b'\x00', b'\x00']

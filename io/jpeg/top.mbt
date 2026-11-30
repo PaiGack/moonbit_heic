@@ -382,6 +382,16 @@ pub fn encode(
   if image.data.length().to_int64() < expected {
     raise InvalidImage
   }
+  // APP2 stores seq/count in one byte each, so at most 255 segments of
+  // 65519 bytes can be represented. A longer profile would wrap them and
+  // produce an invalid JPEG; refuse rather than emit a corrupt stream.
+  match options.icc {
+    Some(profile) =>
+      if profile.length() > 255 * (65533 - 14) {
+        raise InvalidImage
+      }
+    None => ()
+  }
   let q = options.quality.clamp(min=1, max=100)
   let quant_y = scale_quant(quant_luma, q)
   let quant_c = scale_quant(quant_chroma, q)
