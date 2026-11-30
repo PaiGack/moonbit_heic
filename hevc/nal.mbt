@@ -262,10 +262,17 @@ fn unescape(data : Bytes, from : Int32) -> (Bytes, Array[Int32]) {
   let mut i = from
 
   while i < data.length() {
+    // 7.4.1: an emulation prevention byte is `00 00 03` followed by a byte
+    // in 0..3. `00 00 03 FF` is not an escape sequence; stripping its 03
+    // would silently shift every following syntax element and let a crafted
+    // stream change field alignment while still parsing as valid.
     if i + 2 < data.length() &&
       data[i] == b'\x00' &&
       data[i + 1] == b'\x00' &&
-      data[i + 2] == b'\x03' {
+      data[i + 2] == b'\x03' &&
+      // A trailing `00 00 03` (no following byte) is also valid: it keeps
+      // the final pair of zeros from looking like an Annex B start code.
+      (i + 3 == data.length() || data[i + 3] <= b'\x03') {
       rbsp.push(b'\x00')
       rbsp.push(b'\x00')
       epb.push(i)

@@ -301,3 +301,16 @@ test "the offsets between an escaped payload and its RBSP agree" {
     off = off + 1
   }
 }
+
+///|
+test "unescape keeps a 00 00 03 that is not followed by a small byte" {
+  // 7.4.1: 00 00 03 is an emulation prevention byte only when the next
+  // byte is 0..3 (or the sequence ends). 00 00 03 FF is ordinary data.
+  let nal = @hevc.parse_nal(b"\x28\x01\x00\x00\x03\xff\x01").unwrap()
+  assert_eq(nal.rbsp.to_array(), b"\x00\x00\x03\xff\x01".to_array())
+  assert_eq(nal.epb, [])
+  // A valid EPB followed by 03 is still removed.
+  let valid = @hevc.parse_nal(b"\x28\x01\x00\x00\x03\x03\x01").unwrap()
+  assert_eq(valid.rbsp.to_array(), b"\x00\x00\x03\x01".to_array())
+  assert_eq(valid.epb, [2])
+}
