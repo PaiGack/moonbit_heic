@@ -16,9 +16,9 @@ pub fn pq_to_linear(Int32) -> Double
 
 pub fn transfer_is_identity(Int32) -> Bool
 
-pub fn yuv420p_to_rgba16(ColorDescription, Bytes, Bytes, Bytes, Int64, Int64, Int32, Int32) -> Rgba16 raise ColorError
+pub fn yuv420p_to_rgba16(ColorDescription, Bytes, Bytes, Bytes, Int64, Int64, Int32, Int32, sub_x? : Int32, sub_y? : Int32) -> Rgba16 raise ColorError
 
-pub fn yuv420p_to_rgba8(ColorDescription, Bytes, Bytes, Bytes, Int64, Int64) -> Rgba8 raise ColorError
+pub fn yuv420p_to_rgba8(ColorDescription, Bytes, Bytes, Bytes, Int64, Int64, sub_x? : Int32, sub_y? : Int32) -> Rgba8 raise ColorError
 
 pub fn yuv_to_rgb(ColorDescription, ColorMatrix, Int32, Int32, Int32) -> (Int32, Int32, Int32)
 

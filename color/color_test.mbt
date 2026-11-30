@@ -128,6 +128,42 @@ test "4:2:0 upsampling is nearest-neighbour and deterministic" {
 }
 
 ///|
+test "4:4:4 and monochrome planes map without 4:2:0 upsampling" {
+  // Full-range BT.709: Y=U=V=128 maps to mid-grey. With 1:1 chroma there
+  // is one Cb/Cr sample per pixel, so a 2x2 picture needs four of each.
+  let full = @color.ColorDescription::new(1, 1, true)
+  let img = @color.yuv420p_to_rgba8(
+    full,
+    b"\x80\x80\x80\x80",
+    b"\x80\x80\x80\x80",
+    b"\x80\x80\x80\x80",
+    2L,
+    2L,
+    sub_x=1,
+    sub_y=1,
+  )
+  for i in 0..<4 {
+    assert_eq(img.data[i * 4], img.data[i * 4 + 1])
+    assert_eq(img.data[i * 4 + 1], img.data[i * 4 + 2])
+  }
+  // Monochrome has no chroma planes and produces gray RGB from luma alone.
+  let gray = @color.yuv420p_to_rgba8(
+    full,
+    b"\x10\x20\x30\x40",
+    b"",
+    b"",
+    2L,
+    2L,
+    sub_x=0,
+    sub_y=0,
+  )
+  assert_eq(gray.pixel(0L, 0L).0, 16)
+  assert_eq(gray.pixel(1L, 0L).0, 32)
+  assert_eq(gray.pixel(0L, 1L).0, 48)
+  assert_eq(gray.pixel(1L, 1L).0, 64)
+}
+
+///|
 test "alpha composition replaces the alpha byte only" {
   let img = @color.yuv420p_to_rgba8(
     @color.ColorDescription::new(1, 1, false),

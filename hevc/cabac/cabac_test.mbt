@@ -106,3 +106,20 @@ test "context index is bounded" {
     },
   )
 }
+
+///|
+/// 9.3.1: a WPP row copies the previous row's context state after its second
+/// CTB. The arithmetic state (low/rng/pos) is reset by restart_at and is not
+/// touched here.
+test "set_states copies WPP context state" {
+  let d = @cabac.Decoder::new(Bytes::from_array([b'\x01', b'\x02']), 0)
+  d.init_contexts(26, 2, false)
+  let saved = d.states()
+  assert_eq(saved.length(), @cabac.n_contexts)
+  ignore(d.decode_bin(0))
+  assert_true(d.states() != saved)
+  d.set_states(saved) catch {
+    _ => fail("set_states refused a valid state table")
+  }
+  assert_eq(d.states(), saved)
+}

@@ -293,9 +293,12 @@ pub fn Rgba8::pixel(
 }
 
 ///|
-/// Convert a planar 8-bit 4:2:0 picture to RGBA with nearest-neighbour
-/// chroma upsampling. `y`, `u`, `v` are the three planes; the chroma planes
-/// have `ceil(width/2) * ceil(height/2)` samples each.
+/// Convert a planar 8-bit picture to RGBA with nearest-neighbour chroma
+/// upsampling. `y`, `u`, `v` are the three planes; the chroma planes have
+/// `ceil(width/sub_x) * ceil(height/sub_y)` samples each. `sub_x=sub_y=1` is
+/// 4:4:4 (1:1 samples, no upsampling); `sub_x=sub_y=0` is monochrome, which
+/// produces gray RGB from luma alone. The defaults keep 4:2:0 callers the
+/// same byte-for-byte.
 ///
 /// Transfer characteristics are applied to luma before the matrix, which is
 /// where PQ/HLG tone mapping belongs (display-referred SDR output).
@@ -306,38 +309,66 @@ pub fn yuv420p_to_rgba8(
   v_plane : Bytes,
   width : Int64,
   height : Int64,
+  sub_x~ : Int32 = 2,
+  sub_y~ : Int32 = 2,
 ) -> Rgba8 raise ColorError {
   let matrix = ColorMatrix::from_matrix_coefficients(desc.matrix)
-  if width <= 0L || height <= 0L || width > 1L << 20 || height > 1L << 20 {
+  if width <= 0L ||
+    height <= 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 ||
+    sub_x < 0 ||
+    sub_x > 2 ||
+    sub_y < 0 ||
+    sub_y > 2 {
     raise InvalidGeometry
   }
-  let cw = (width + 1L) / 2L
-  let ch = (height + 1L) / 2L
+  // Only the three formats the decoder produces are meaningful here: 4:2:0,
+  // 4:4:4 and monochrome. A mixed pair (0/2, 2/1, …) would silently resize the
+  // chroma plane, so refuse it rather than render a wrong picture.
+  if (sub_x == 0) != (sub_y == 0) || (sub_x > 0 && sub_y > 0 && sub_x != sub_y) {
+    raise InvalidGeometry
+  }
+  let mono = sub_x == 0 && sub_y == 0
+  let sx = (if mono { 1 } else { sub_x } : Int32).to_int64()
+  let sy = (if mono { 1 } else { sub_y } : Int32).to_int64()
+  let cw = (width + sx - 1L) / sx
+  let ch = (height + sy - 1L) / sy
   let luma_size = width * height
   let chroma_size = cw * ch
   if y_plane.length().to_int64() < luma_size ||
-    u_plane.length().to_int64() < chroma_size ||
-    v_plane.length().to_int64() < chroma_size {
+    (
+      !mono &&
+      (
+        u_plane.length().to_int64() < chroma_size ||
+        v_plane.length().to_int64() < chroma_size
+      )
+    ) {
     raise InvalidGeometry
   }
   let out_size = luma_size * 4L
   let out = FixedArray::make(out_size.to_int(), b'\x00')
   for y in 0..<height.to_int() {
-    let cy = y / 2
+    let cy = y.to_int64() / sy
     let row = y.to_int64() * width
-    let crow = cy.to_int64() * cw
+    let crow = cy * cw
     for x in 0..<width.to_int() {
-      let cx = x / 2
+      let cx = x.to_int64() / sx
       let yi = row + x.to_int64()
-      let ci = crow + cx.to_int64()
+      let ci = crow + cx
       let yv = apply_transfer(desc, y_plane[yi.to_int()].to_int())
-      let (r, g, b) = yuv_to_rgb(
-        desc,
-        matrix,
-        yv,
-        u_plane[ci.to_int()].to_int(),
-        v_plane[ci.to_int()].to_int(),
-      )
+      let (r, g, b) = if mono {
+        let g = yv.clamp(min=0, max=255)
+        (g, g, g)
+      } else {
+        yuv_to_rgb(
+          desc,
+          matrix,
+          yv,
+          u_plane[ci.to_int()].to_int(),
+          v_plane[ci.to_int()].to_int(),
+        )
+      }
       let o = yi.to_int() * 4
       out[o] = r.to_byte()
       out[o + 1] = g.to_byte()
@@ -498,9 +529,10 @@ fn yuv_to_rgb_scaled(
 }
 
 ///|
-/// Convert a deep planar 4:2:0 picture to 16-bit RGBA. The planes carry
+/// Convert a deep planar picture to 16-bit RGBA. The planes carry
 /// big-endian 16-bit samples, so this is the direct continuation of the
-/// decoder output and of PNG's 16-bit colour type 6.
+/// decoder output and of PNG's 16-bit colour type 6. `sub_x/sub_y` follow
+/// `yuv420p_to_rgba8`: 1/1 is 4:4:4, 0/0 is monochrome.
 pub fn yuv420p_to_rgba16(
   desc : ColorDescription,
   y_plane : Bytes,
@@ -510,6 +542,8 @@ pub fn yuv420p_to_rgba16(
   height : Int64,
   bit_depth_luma : Int32,
   bit_depth_chroma : Int32,
+  sub_x~ : Int32 = 2,
+  sub_y~ : Int32 = 2,
 ) -> Rgba16 raise ColorError {
   let matrix = ColorMatrix::from_matrix_coefficients(desc.matrix)
   if width <= 0L ||
@@ -519,18 +553,36 @@ pub fn yuv420p_to_rgba16(
     bit_depth_luma < 8 ||
     bit_depth_luma > 16 ||
     bit_depth_chroma < 8 ||
-    bit_depth_chroma > 16 {
+    bit_depth_chroma > 16 ||
+    sub_x < 0 ||
+    sub_x > 2 ||
+    sub_y < 0 ||
+    sub_y > 2 {
     raise InvalidGeometry
   }
-  let cw = (width + 1L) / 2L
-  let ch = (height + 1L) / 2L
+  // Only the three formats the decoder produces are meaningful here: 4:2:0,
+  // 4:4:4 and monochrome. A mixed pair (0/2, 2/1, …) would silently resize the
+  // chroma plane, so refuse it rather than render a wrong picture.
+  if (sub_x == 0) != (sub_y == 0) || (sub_x > 0 && sub_y > 0 && sub_x != sub_y) {
+    raise InvalidGeometry
+  }
+  let mono = sub_x == 0 && sub_y == 0
+  let sx = (if mono { 1 } else { sub_x } : Int32).to_int64()
+  let sy = (if mono { 1 } else { sub_y } : Int32).to_int64()
+  let cw = (width + sx - 1L) / sx
+  let ch = (height + sy - 1L) / sy
   let luma_size = width * height
   let chroma_size = cw * ch
   let luma_bytes = if bit_depth_luma > 8 { 2L } else { 1L }
   let chroma_bytes = if bit_depth_chroma > 8 { 2L } else { 1L }
   if y_plane.length().to_int64() < luma_size * luma_bytes ||
-    u_plane.length().to_int64() < chroma_size * chroma_bytes ||
-    v_plane.length().to_int64() < chroma_size * chroma_bytes {
+    (
+      !mono &&
+      (
+        u_plane.length().to_int64() < chroma_size * chroma_bytes ||
+        v_plane.length().to_int64() < chroma_size * chroma_bytes
+      )
+    ) {
     raise InvalidGeometry
   }
   let out_size = luma_size * 8L
@@ -540,28 +592,33 @@ pub fn yuv420p_to_rgba16(
   let out = FixedArray::make(out_size.to_int(), b'\x00')
   let max_y = (1 << bit_depth_luma) - 1
   for y in 0..<height.to_int() {
-    let cy = y / 2
+    let cy = y.to_int64() / sy
     let row = y.to_int64() * width
-    let crow = cy.to_int64() * cw
+    let crow = cy * cw
     for x in 0..<width.to_int() {
-      let cx = x / 2
+      let cx = x.to_int64() / sx
       let yi = (row + x.to_int64()).to_int()
-      let ci = (crow + cx.to_int64()).to_int()
+      let ci = (crow + cx).to_int()
       let yv = apply_transfer_to(
         desc,
         read_sample(y_plane, yi, bit_depth_luma),
         max_y,
       )
-      let (r, g, b) = yuv_to_rgb_scaled(
-        desc,
-        matrix,
-        yv,
-        read_sample(u_plane, ci, bit_depth_chroma),
-        read_sample(v_plane, ci, bit_depth_chroma),
-        bit_depth_luma,
-        bit_depth_chroma,
-        65535,
-      )
+      let (r, g, b) = if mono {
+        let g = yv * 65535 / max_y
+        (g, g, g)
+      } else {
+        yuv_to_rgb_scaled(
+          desc,
+          matrix,
+          yv,
+          read_sample(u_plane, ci, bit_depth_chroma),
+          read_sample(v_plane, ci, bit_depth_chroma),
+          bit_depth_luma,
+          bit_depth_chroma,
+          65535,
+        )
+      }
       let o = yi * 8
       put_be16(out, o, r)
       put_be16(out, o + 2, g)

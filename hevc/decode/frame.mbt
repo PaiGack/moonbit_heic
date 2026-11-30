@@ -10,24 +10,30 @@
 pub(all) enum DecodeError {
   /// A parameter set or slice header the reconstruction cannot use.
   InvalidStream
-  /// Not Main 8-bit 4:2:0, the one profile this port accepts.
+  /// Not 4:4:4 / 4:2:0 / monochrome at 8..16 bits, the shapes this port accepts.
   UnsupportedProfile
   /// A P or B slice: M3 is I-frame only.
   NotISlice
-  /// Framing this single-thread I-frame port does not implement: multi-slice
-  /// stitching, dependent slice segments, entry points, tiles and WPP. Every
-  /// other Main-profile coding tool is wired and byte-exact checked.
+  /// A frame layout this port does not implement. Multi-slice segments,
+  /// dependent segments, tiles and WPP are now decoded by stitching their
+  /// CABAC substreams into one picture; the variant is retained for other
+  /// unsupported frame layouts.
   NotImplemented
 }
 
 ///|
-/// A planar 4:2:0 picture. At 8 bits each sample is one byte; for 9..16 bits
-/// it is two big-endian bytes, the same layout PNG uses for 16-bit channels.
-/// Keeping the byte carrier means the existing byte-exact frame golden tests
-/// still read an 8-bit picture verbatim, while a deep picture carries its
-/// full sample value without narrowing. Dimensions are Int64 because a
-/// picture width is a size, and the planes are sized through FrameBuffer's
-/// Int64 arithmetic.
+/// A planar YUV picture: 4:2:0, 4:4:4 or monochrome. At 8 bits each sample is
+/// one byte; for 9..16 bits it is two big-endian bytes, the same layout PNG
+/// uses for 16-bit channels. Keeping the byte carrier means the existing
+/// byte-exact frame golden tests still read an 8-bit picture verbatim, while
+/// a deep picture carries its full sample value without narrowing. Dimensions
+/// are Int64 because a picture width is a size, and the planes are sized
+/// through FrameBuffer's Int64 arithmetic.
+///
+/// `chroma_format_idc` follows 7.4.3.2 (0 monochrome, 1 4:2:0, 3 4:4:4);
+/// `sub_sampling_x/y` give the chroma plane's horizontal/vertical subsampling
+/// relative to luma. The name stays `Yuv420p` so existing callers and tests
+/// keep compiling; the fields, not the name, describe the plane geometry.
 pub(all) struct Yuv420p {
   y : FixedArray[Byte]
   u : FixedArray[Byte]
@@ -36,6 +42,9 @@ pub(all) struct Yuv420p {
   height : Int64
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  chroma_format_idc : Int32
+  sub_sampling_x : Int32
+  sub_sampling_y : Int32
 }
 
 ///|
@@ -46,9 +55,15 @@ pub type Yuv420p8 = Yuv420p
 /// Total samples across all three planes, as an Int64. Kept as a size
 /// computation so the 32-bit counterexample is visible in the test.
 pub fn Yuv420p::total_samples(self : Yuv420p) -> Int64 {
-  let cw = (self.width + 1L) / 2L
-  let ch = (self.height + 1L) / 2L
-  self.width * self.height + cw * ch * 2L
+  let sw = self.sub_sampling_x.to_int64()
+  let sh = self.sub_sampling_y.to_int64()
+  let cw = (self.width + sw - 1L) / sw
+  let ch = (self.height + sh - 1L) / sh
+  if self.chroma_format_idc == 0 {
+    self.width * self.height
+  } else {
+    self.width * self.height + cw * ch * 2L
+  }
 }
 
 ///|
@@ -83,37 +98,54 @@ pub fn alloc_frame(sps : @hevc.SPS) -> Result[Yuv420p8, DecodeError] {
     sps.pic_height_in_luma_samples.to_int64(),
     sps.bit_depth_luma,
     sps.bit_depth_chroma,
+    chroma_format_idc=sps.chroma_format_idc,
+    sub_sampling_x=sps.sub_width_c,
+    sub_sampling_y=sps.sub_height_c,
   )
 }
 
 ///|
-/// Allocate a 4:2:0 picture with the same Int64 size guards as `alloc_frame`.
-/// Grid stitching uses it for the composed canvas so a header that claims a
-/// 1<<20 by 1<<20 grid is refused before any index is narrowed.
+/// Allocate a picture with the same Int64 size guards as `alloc_frame`. The
+/// subsampling factors default to 4:2:0 for existing callers; the decode path
+/// passes the SPS's real geometry. Grid stitching uses it for the composed
+/// canvas so a header that claims a 1<<20 by 1<<20 grid is refused before any
+/// index is narrowed.
 pub fn alloc_picture(
   width : Int64,
   height : Int64,
   bit_depth_luma : Int32,
   bit_depth_chroma : Int32,
+  chroma_format_idc~ : Int32 = 1,
+  sub_sampling_x~ : Int32 = 2,
+  sub_sampling_y~ : Int32 = 2,
 ) -> Result[Yuv420p, DecodeError] {
   if width <= 0L ||
     height <= 0L ||
     bit_depth_luma < 8 ||
     bit_depth_luma > 16 ||
     bit_depth_chroma < 8 ||
-    bit_depth_chroma > 16 {
+    bit_depth_chroma > 16 ||
+    sub_sampling_x < 1 ||
+    sub_sampling_x > 2 ||
+    sub_sampling_y < 1 ||
+    sub_sampling_y > 2 ||
+    (chroma_format_idc != 0 && chroma_format_idc != 1 && chroma_format_idc != 3) {
     return Err(InvalidStream)
   }
-  let fb = FrameBuffer::new(width, height, 2, 2)
+  let fb = FrameBuffer::new(width, height, sub_sampling_x, sub_sampling_y)
   let bps = if bit_depth_luma > 8 || bit_depth_chroma > 8 { 2L } else { 1L }
+  // Monochrome has no chroma planes at all: Cb/Cr are empty and only luma is
+  // allocated. Keep the size guards on the luma plane (and the theoretical
+  // chroma size, so a malformed header cannot smuggle a huge allocation).
+  let chroma_size = if chroma_format_idc == 0 { 0L } else { fb.chroma_size }
   if fb.total_size() > max_frame_samples ||
     fb.total_size() * bps > max_frame_bytes ||
     fb.luma_size * bps > max_frame_index ||
-    fb.chroma_size * bps > max_frame_index {
+    chroma_size * bps > max_frame_index {
     return Err(InvalidStream)
   }
   let luma = (fb.luma_size * bps).to_int()
-  let chroma = (fb.chroma_size * bps).to_int()
+  let chroma = (chroma_size * bps).to_int()
   Ok({
     y: FixedArray::make(luma, b'\x00'),
     u: FixedArray::make(chroma, b'\x00'),
@@ -122,6 +154,9 @@ pub fn alloc_picture(
     height,
     bit_depth_luma,
     bit_depth_chroma,
+    chroma_format_idc,
+    sub_sampling_x,
+    sub_sampling_y,
   })
 }
 
@@ -159,7 +194,11 @@ pub fn decode_i_frame(
     sps.bit_depth_luma > 16 ||
     sps.bit_depth_chroma < 8 ||
     sps.bit_depth_chroma > 16 ||
-    sps.chroma_format_idc != 1 ||
+    (
+      sps.chroma_format_idc != 0 &&
+      sps.chroma_format_idc != 1 &&
+      sps.chroma_format_idc != 3
+    ) ||
     sps.separate_colour_plane {
     return Err(UnsupportedProfile)
   }
@@ -174,17 +213,9 @@ pub fn decode_i_frame(
       return Err(NotISlice)
     }
   }
-  // Single slice, single tile: M3's CTU loop decodes the first I slice's
-  // RBSP into the picture. A second slice is a separate CABAC substream this
-  // increment does not stitch, so refuse it before allocating a picture.
-  if au.slices.length() != 1 {
-    return Err(NotImplemented)
-  }
   let slice = au.slices[0].header
-  if slice.dependent_slice_segment ||
-    pps.tiles_enabled ||
-    pps.entropy_coding_sync {
-    return Err(NotImplemented)
+  if slice.dependent_slice_segment {
+    return Err(InvalidStream)
   }
   let frame = match alloc_frame(sps) {
     Ok(f) => f
@@ -192,13 +223,37 @@ pub fn decode_i_frame(
   }
   let input = match ctu_frame_input(sps, pps, slice, au.slices[0].nal.rbsp) {
     Ok(v) => v
-    Err(_) => return Err(NotImplemented)
+    Err(_) => return Err(InvalidStream)
   }
-  let dec = @cabac.Decoder::new(input.slice_data, 0) catch {
-    _ => return Err(InvalidStream)
+  let ctbs_w = input.params.ctbs_w
+  let ctbs_h = input.params.ctbs_h
+  let n_ctbs = ctbs_w * ctbs_h
+  let scan = if pps.tiles_enabled {
+    let cols : Array[Int32] = []
+    let rows : Array[Int32] = []
+    for v in pps.col_widths_in_ctbs {
+      cols.push(v.to_int())
+    }
+    for v in pps.row_heights_in_ctbs {
+      rows.push(v.to_int())
+    }
+    match @geometry.ScanGeometry::new(ctbs_w, ctbs_h, cols, rows) {
+      Some(g) => g
+      None => return Err(InvalidStream)
+    }
+  } else {
+    @geometry.ScanGeometry::single(n_ctbs)
   }
-  // 9.3.2.2: contexts are seeded from SliceQpY and the I slice row.
-  dec.init_contexts(input.qp_y, 2, slice.cabac_init)
+  let simple = !pps.tiles_enabled &&
+    !pps.entropy_coding_sync &&
+    au.slices.length() == 1
+  let mut frame_state = @ctu.CtuFrameState::new(
+    sps.pic_width_in_luma_samples,
+    sps.pic_height_in_luma_samples,
+    n_ctbs,
+    simple,
+  )
+  frame_state = { ..frame_state, scan, }
   // Working planes are Int32 samples over the whole 0..(1<<depth)-1 range;
   // the picture bytes are filled from them once the CTU loop is done.
   let bps = frame.bytes_per_sample()
@@ -210,14 +265,124 @@ pub fn decode_i_frame(
     cb: chroma,
     cr: chroma2,
     stride_y: frame.width.to_int(),
-    stride_c: ((frame.width + 1L) / 2L).to_int(),
+    stride_c: ((frame.width + frame.sub_sampling_x.to_int64() - 1L) /
+    frame.sub_sampling_x.to_int64()).to_int(),
   }
-  let state = match
-    @ctu.decode_ctu_frame(dec, input.geom, input.params, planes, input.config) {
-    Ok(state) => state
-    Err(_) => return Err(InvalidStream)
+  // 7.3.8.1 / 9.3.1: each slice segment is a CABAC substream. Independent
+  // segments reseed contexts; a dependent one carries the previous arithmetic
+  // and context state. Tile and WPP entry points are converted from escaped
+  // NAL byte counts to RBSP indices before the CTU loop restarts CABAC.
+  let mut state : @ctu.CtuFrameState = frame_state
+  let mut dep_contexts : Array[Int32]? = None
+  let mut last_ts = -1
+  let mut seen_first = false
+  for s in au.slices {
+    let h0 = s.header
+    // 7.3.6.1: a dependent slice segment repeats none of the slice's
+    // parameters. Inherit them from the preceding independent segment,
+    // keeping only its own address, entry points and data offset.
+    let h = if h0.dependent_slice_segment {
+      {
+        ..au.slices[0].header,
+        slice_segment_address: h0.slice_segment_address,
+        entry_point_offsets: h0.entry_point_offsets,
+        data_offset: h0.data_offset,
+        first_slice_segment_in_pic: h0.first_slice_segment_in_pic,
+        dependent_slice_segment: true,
+        nal_type: h0.nal_type,
+        pps_id: h0.pps_id,
+        no_output_of_prior_pics: h0.no_output_of_prior_pics,
+      }
+    } else {
+      h0
+    }
+    let off = h0.data_offset.to_int()
+    if off < 0 || off + 2 > s.nal.rbsp.length() {
+      return Err(InvalidStream)
+    }
+    let rbsp = s.nal.rbsp
+    let dec = @cabac.Decoder::new(rbsp, off) catch {
+      _ => return Err(InvalidStream)
+    }
+    let starts : Array[@ctu.Substream] = []
+    let base = s.nal.nal_offset(off)
+    starts.push(@ctu.Substream::{ offset: off, tile_start: true, })
+    for ep in h.entry_point_offsets {
+      let raw = base + ep
+      let rbsp_off = s.nal.rbsp_offset(raw)
+      if rbsp_off < off || rbsp_off + 2 > rbsp.length() {
+        return Err(InvalidStream)
+      }
+      starts.push(@ctu.Substream::{ offset: rbsp_off, tile_start: false, })
+    }
+    let input = match ctu_frame_input(sps, pps, h, rbsp) {
+      Ok(v) => v
+      Err(_) => return Err(InvalidStream)
+    }
+    let mut p = input.params
+    let start_ts = scan.rs_to_ts[h.slice_segment_address.to_int()]
+    if seen_first && start_ts <= last_ts {
+      return Err(InvalidStream)
+    }
+    seen_first = true
+    last_ts = start_ts
+    p = {
+      ..p,
+      start_ts,
+      entropy_coding_sync: pps.entropy_coding_sync,
+      simple_avail: simple,
+      slice_lf_across: h.loop_filter_across,
+    }
+    let carry = if h.dependent_slice_segment { dep_contexts } else { None }
+    state = match
+      @ctu.decode_ctu_range(
+        dec,
+        input.geom,
+        p,
+        planes,
+        input.config,
+        state,
+        starts,
+        carry,
+        h.cabac_init,
+        !h.dependent_slice_segment,
+      ) {
+      Ok(st) => st
+      Err(_) => return Err(InvalidStream)
+    }
+    dep_contexts = state.wpp_contexts
   }
   let deblock = state.deblock
+  // 8.7.2 / 8.7.3: loop filters may not cross a closed tile or slice
+  // boundary. The CTU walk recorded the per-CTB slice owner and each
+  // segment's loop_filter_across flag; compare the two sides of every
+  // 8-sample edge and every SAO neighbour through the tile scan.
+  let edge_ok = fn(px : Int32, py : Int32, qx : Int32, qy : Int32) -> Bool {
+    let prs = (py >> sps.ctb_log2_size_y) * ctbs_w + (px >> sps.ctb_log2_size_y)
+    let qrs = (qy >> sps.ctb_log2_size_y) * ctbs_w + (qx >> sps.ctb_log2_size_y)
+    if prs < 0 || prs >= n_ctbs || qrs < 0 || qrs >= n_ctbs {
+      return false
+    }
+    if prs == qrs {
+      return true
+    }
+    if !pps.loop_filter_across_tiles &&
+      state.scan.tile_id[state.scan.rs_to_ts[prs]] !=
+      state.scan.tile_id[state.scan.rs_to_ts[qrs]] {
+      return false
+    }
+    let a = state.ctb_slice[prs]
+    let b = state.ctb_slice[qrs]
+    if a == b {
+      return true
+    }
+    // slice_lf is indexed by the independent slice-segment address.
+    if b >= 0 && b < state.slice_lf.length() {
+      state.slice_lf[b]
+    } else {
+      true
+    }
+  }
   // 8.7.2 frame-level deblocking: the CTU walk recorded the real 4x4-raster
   // TU/PU boundaries, per-block QP and noFilter, so filter exactly the edges
   // the upstream deblock() filters. The pure kernels behind deblock_frame are
@@ -253,6 +418,10 @@ pub fn decode_i_frame(
       lf.deblocking_disabled,
       bit_depth_luma=sps.bit_depth_luma,
       bit_depth_chroma=sps.bit_depth_chroma,
+      edge_ok~,
+      sub_width_c=sps.sub_width_c,
+      sub_height_c=sps.sub_height_c,
+      chroma_array_type=sps.chroma_format_idc,
     ) {
     Ok(_) => ()
     Err(_) => return Err(InvalidStream)
@@ -283,6 +452,10 @@ pub fn decode_i_frame(
       input.sao_chroma,
       bit_depth_luma=sps.bit_depth_luma,
       bit_depth_chroma=sps.bit_depth_chroma,
+      edge_ok~,
+      sub_width_c=sps.sub_width_c,
+      sub_height_c=sps.sub_height_c,
+      chroma_array_type=sps.chroma_format_idc,
     ) {
     Ok(_) => ()
     Err(_) => return Err(InvalidStream)

@@ -37,6 +37,39 @@ test "plane sizes are computed in 64 bits" {
 }
 
 ///|
+test "alloc_picture sizes each chroma format with Int64 arithmetic" {
+  let formats = [
+    (0, 1, 1, 128L * 128L, 0L), // 4:0:0 monochrome still allocates empty Cb/Cr
+    (1, 2, 2, 128L * 128L, 64L * 64L), // 4:2:0
+    (3, 1, 1, 128L * 128L, 128L * 128L), // 4:4:4
+  ]
+  for (fmt, sx, sy, luma, chroma) in formats {
+    let frame = @decode.alloc_picture(
+      128L,
+      128L,
+      8,
+      8,
+      chroma_format_idc=fmt,
+      sub_sampling_x=sx,
+      sub_sampling_y=sy,
+    ).unwrap()
+    assert_eq(frame.chroma_format_idc, fmt)
+    assert_eq(frame.sub_sampling_x, sx)
+    assert_eq(frame.sub_sampling_y, sy)
+    assert_eq(frame.y.length().to_int64(), luma)
+    assert_eq(frame.u.length().to_int64(), chroma)
+    assert_eq(frame.v.length().to_int64(), chroma)
+    assert_eq(frame.total_samples(), luma + chroma * 2L)
+  }
+  // 4:4:4 at the SPS bound: luma = 2^28 samples, which still fits Int32 but
+  // would wrap if the size were computed in 32 bits at 65536 per side.
+  let wide = @decode.FrameBuffer::new(16384L, 16384L, 1, 1)
+  assert_eq(wide.luma_size, 16384L * 16384L)
+  assert_eq(wide.chroma_size, 16384L * 16384L)
+  assert_eq(65536L * 65536L, 4294967296L) // 64-bit; wraps to 0 in Int
+}
+
+///|
 test "a 16384x16384 frame is refused before allocation" {
   let fb = @decode.FrameBuffer::new(16384L, 16384L, 2, 2)
   assert_true(fb.total_size() > 268435456L)

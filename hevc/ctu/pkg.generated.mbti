@@ -11,9 +11,15 @@ import {
 // Values
 pub fn decode_ctu_frame(@cabac.Decoder, @geometry.Geometry, CtuParams, CtuPlanes, @reconstruct.ReconConfig) -> Result[CtuFrameState, CtuError]
 
+pub fn decode_ctu_range(@cabac.Decoder, @geometry.Geometry, CtuParams, CtuPlanes, @reconstruct.ReconConfig, CtuFrameState, Array[Substream], Array[Int32]?, Bool, Bool) -> Result[CtuFrameState, CtuError]
+
 pub let frame_cases : Array[FrameCase]
 
 pub fn new_deblock_state(Int32, Int32) -> DeblockState
+
+pub fn next_substream_offset(Array[Substream], Int32) -> Int32
+
+pub fn substream_starts(Int32, Array[Int32]) -> Array[Substream]
 
 // Errors
 
@@ -29,13 +35,22 @@ pub(all) enum CtuError {
 pub(all) struct CtuFrameState {
   deblock : DeblockState
   sao : Array[Array[@syntax.SaoParams]]
+  scan : @geometry.ScanGeometry
+  ctb_slice : Array[Int32]
+  mut slice_lf : Array[Bool]
+  saved : Array[Int32]
+  has_saved : Bool
+  slice_lf_across : Bool
+  wpp_contexts : Array[Int32]?
 }
+pub fn CtuFrameState::new(Int32, Int32, Int32, Bool) -> Self
 
 pub(all) struct CtuParams {
   width : Int32
   height : Int32
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  chroma_array_type : Int32
   ctb_log2 : Int32
   min_cb_log2 : Int32
   min_tb_log2 : Int32
@@ -67,6 +82,11 @@ pub(all) struct CtuParams {
   ctbs_w : Int32
   ctbs_h : Int32
   slice_addr_rs : Int32
+  start_ts : Int32
+  total_ctbs : Int32
+  simple_avail : Bool
+  entropy_coding_sync : Bool
+  slice_lf_across : Bool
 }
 
 pub(all) struct CtuPlanes {
@@ -98,6 +118,11 @@ pub(all) struct FrameCase {
   height : Int32
   has_ref : Bool
   trace : Array[TbTrace]
+}
+
+pub(all) struct Substream {
+  offset : Int32
+  tile_start : Bool
 }
 
 pub(all) struct TbTrace {

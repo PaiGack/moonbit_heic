@@ -39,8 +39,8 @@ pub suberror UnsupportedProfile {
 }
 
 ///|
-/// The profiles whose 4:2:0 toolset this port decodes: Main (A.3.2), Main 10,
-/// Main Still Picture (the same toolset under another id) and Range Extensions.
+/// The profiles whose 4:2:0 / 4:4:4 / monochrome toolset this port decodes:
+/// Main (A.3.2), Main 10, Main Still Picture and Range Extensions.
 /// The gate is capability-based as upstream is: profile ids name a toolset,
 /// while the sample depth is checked separately below.
 let profile_main : Int32 = 1
@@ -55,10 +55,11 @@ let profile_main_still : Int32 = 3
 let profile_range_extensions : Int32 = 4
 
 ///|
-/// Whether a sequence parameter set stays inside the 4:2:0, 8..16-bit subset
-/// this port decodes. A caller that wants to know before parsing a whole
-/// picture asks this; `parse_sps` runs it itself and answers with
-/// `UnsupportedProfile`.
+/// Whether a sequence parameter set stays inside the 4:2:0 / 4:4:4 /
+/// monochrome, 8..16-bit subset this port decodes. A caller that wants to
+/// know before parsing a whole picture asks this; `parse_sps` runs it itself
+/// and answers with `UnsupportedProfile`. 4:2:2 and separate colour planes
+/// are still refused: the CTU chroma block geometry for those is not wired.
 pub fn check_main_profile(sps : SPS) -> Unit raise Error {
   if sps.ptl.profile_idc != profile_main &&
     sps.ptl.profile_idc != profile_main_10 &&
@@ -70,15 +71,20 @@ pub fn check_main_profile(sps : SPS) -> Unit raise Error {
       bit_depth_luma=sps.bit_depth_luma,
     )
   }
-  if sps.chroma_format_idc != 1 {
+  // 4:0:0 (monochrome), 4:2:0 and 4:4:4 share the chroma block geometry the
+  // CTU loop implements. 4:2:2 needs its own chroma transform sizes and is
+  // still refused by name.
+  if sps.chroma_format_idc != 0 &&
+    sps.chroma_format_idc != 1 &&
+    sps.chroma_format_idc != 3 {
     raise UnsupportedProfile(
       profile_idc=sps.ptl.profile_idc,
       chroma_format_idc=sps.chroma_format_idc,
       bit_depth_luma=sps.bit_depth_luma,
     )
   }
-  // Range Extensions allow a separate colour plane, but 4:0:0 is the only
-  // format it applies to, and that has already been refused above.
+  // A separate colour plane is a different coding-unit syntax (one component
+  // per picture), even for 4:4:4.
   if sps.separate_colour_plane {
     raise UnsupportedProfile(
       profile_idc=sps.ptl.profile_idc,

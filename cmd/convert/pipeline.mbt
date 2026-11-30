@@ -11,8 +11,8 @@ pub(all) enum ConvertError {
   /// The container or bitstream is a profile this port never decodes:
   /// 4:2:2 / 4:4:4, P/B frames, multi-slice, WPP/tiles. Exit 2.
   Unsupported(String)
-  /// A 4:2:0, 8..16-bit I frame that malformed or could not be decoded, or
-  /// the colour / encoder stage failed. Exit 3.
+  /// A 4:4:4 / 4:2:0 / monochrome, 8..16-bit I frame that malformed or could
+  /// not be decoded, or the colour / encoder stage failed. Exit 3.
   Decode(String)
 }
 
@@ -121,6 +121,8 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       height: frame.height,
       bit_depth_luma: frame.bit_depth_luma,
       bit_depth_chroma: frame.bit_depth_chroma,
+      sub_sampling_x: frame.sub_sampling_x,
+      sub_sampling_y: frame.sub_sampling_y,
       color: desc,
       orientation,
       crop_rect,
@@ -169,6 +171,8 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       v: Bytes::from_array(frame.v),
       width: frame.width,
       height: frame.height,
+      sub_sampling_x: frame.sub_sampling_x,
+      sub_sampling_y: frame.sub_sampling_y,
       color: desc,
       orientation,
       crop_rect,
@@ -206,10 +210,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
 /// everything else is a genuine decode failure (exit 3).
 fn decode_failure(err : @decode.DecodeError) -> ConvertError {
   match err {
-    UnsupportedProfile => Unsupported("HEVC profile outside 4:2:0, 8..16 bit")
+    UnsupportedProfile =>
+      Unsupported("HEVC profile outside 4:4:4 / 4:2:0 / mono, 8..16 bit")
     NotISlice => Unsupported("P / B slices are not decoded (I frames only)")
-    NotImplemented =>
-      Unsupported("multi-slice / tiles / WPP are not implemented")
+    NotImplemented => Unsupported("this HEVC frame layout is not implemented")
     InvalidStream => Decode("M3 decoder refused the frame")
   }
 }
@@ -237,9 +241,9 @@ priv struct DecodedGrid {
 ///|
 fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
   // The container's decoder configuration record declares the profile up
-  // front. Main / Main 10 / Main Still / RExt all name the same 4:2:0 toolset
-  // this port implements; the depths are checked next, and the SPS remains
-  // the authority for what the picture actually is.
+  // front. Main / Main 10 / Main Still / RExt all name toolsets this port
+  // implements; the depths are checked next, and the SPS remains the authority
+  // for what the picture actually is.
   if cfg.profile_idc != 1 &&
     cfg.profile_idc != 2 &&
     cfg.profile_idc != 3 &&
@@ -250,8 +254,14 @@ fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
       ),
     )
   }
-  if cfg.chroma_format != 1 {
-    return Err(Unsupported("chroma format \{cfg.chroma_format} (4:2:0 only)"))
+  // Monochrome, 4:2:0 and 4:4:4 share this decoder's chroma geometry;
+  // 4:2:2 and separate colour planes are still refused by name.
+  if cfg.chroma_format != 0 && cfg.chroma_format != 1 && cfg.chroma_format != 3 {
+    return Err(
+      Unsupported(
+        "chroma format \{cfg.chroma_format} (4:2:0 / 4:4:4 / mono only)",
+      ),
+    )
   }
   if cfg.bit_depth_luma < 8 ||
     cfg.bit_depth_luma > 16 ||
@@ -331,9 +341,16 @@ fn decode_grid_tile(
       Unsupported("\{au.sps.bit_depth_luma}-bit luma (8..16 bit only)"),
     )
   }
-  if au.sps.chroma_format_idc != 1 || au.sps.separate_colour_plane {
+  if (
+      au.sps.chroma_format_idc != 0 &&
+      au.sps.chroma_format_idc != 1 &&
+      au.sps.chroma_format_idc != 3
+    ) ||
+    au.sps.separate_colour_plane {
     return Err(
-      Unsupported("chroma format \{au.sps.chroma_format_idc} (4:2:0 only)"),
+      Unsupported(
+        "chroma format \{au.sps.chroma_format_idc} (4:2:0 / 4:4:4 / mono only)",
+      ),
     )
   }
   let frame = match @decode.decode_i_frame(au.sps, au.pps, au) {
@@ -599,8 +616,15 @@ fn decode_alpha_item(
   }
   if au.sps.bit_depth_luma < 8 ||
     au.sps.bit_depth_luma > 16 ||
-    au.sps.chroma_format_idc != 1 {
-    return Err(Unsupported("alpha item outside 4:2:0, 8..16 bit"))
+    (
+      au.sps.chroma_format_idc != 0 &&
+      au.sps.chroma_format_idc != 1 &&
+      au.sps.chroma_format_idc != 3
+    ) ||
+    au.sps.separate_colour_plane {
+    return Err(
+      Unsupported("alpha item outside 4:4:4 / 4:2:0 / mono, 8..16 bit"),
+    )
   }
   let f = match @decode.decode_i_frame(au.sps, au.pps, au) {
     Ok(f) => f

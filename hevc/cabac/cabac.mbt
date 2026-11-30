@@ -296,3 +296,17 @@ pub fn Decoder::states(self : Decoder) -> Array[Int32] {
   }
   out
 }
+
+///|
+/// 9.3.1: seed a wavefront row's contexts from the saved state of the
+/// previous row after its second CTB. An out-of-range table is refused, but
+/// the usual caller passes exactly the array returned by `states()`.
+pub fn Decoder::set_states(
+  self : Decoder,
+  states : Array[Int32],
+) -> Unit raise BadContext {
+  guard states.length() >= n_contexts else { raise BadContext }
+  for i in 0..<n_contexts {
+    self.state[i] = states[i]
+  }
+}

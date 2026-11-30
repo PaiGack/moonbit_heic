@@ -18,8 +18,8 @@ pub(all) enum UnsupportedCtuTool {
 }
 
 ///|
-/// The CTU loop's per-picture parameters, derived from a validated Main
-/// 8-bit 4:2:0 I access unit. `slice_data` is the RBSP bytes from the slice
+/// The CTU loop's per-picture parameters, derived from a validated 8..16-bit
+/// 4:4:4 / 4:2:0 / monochrome I access unit. `slice_data` is the RBSP bytes from the slice
 /// header's data_offset to the end of the NAL (single slice, single tile).
 pub(all) struct CtuFrameInput {
   params : @ctu.CtuParams
@@ -43,12 +43,6 @@ pub fn ctu_frame_input(
   slice : @hevc.SliceHeader,
   nal_rbsp : Bytes,
 ) -> Result[CtuFrameInput, UnsupportedCtuTool] {
-  if pps.tiles_enabled {
-    return Err(Tiles)
-  }
-  if pps.entropy_coding_sync {
-    return Err(Wpp)
-  }
   let w = sps.pic_width_in_luma_samples
   let h = sps.pic_height_in_luma_samples
   let geom = @geometry.Geometry::new(
@@ -61,6 +55,10 @@ pub fn ctu_frame_input(
   let ctbs_w = (w + ctb - 1) / ctb
   let ctbs_h = (h + ctb - 1) / ctb
   let slice_addr_rs = slice.slice_segment_address.to_int()
+  let total_ctbs = ctbs_w * ctbs_h
+  let simple = !pps.tiles_enabled &&
+    !pps.entropy_coding_sync &&
+    slice_addr_rs == 0
   // 7.4.5: the PPS overrides the SPS scaling list when it carries one.
   let scaling_list = if pps.scaling_list_present {
     pps.scaling_list
@@ -86,6 +84,7 @@ pub fn ctu_frame_input(
     height: h,
     bit_depth_luma: sps.bit_depth_luma,
     bit_depth_chroma: sps.bit_depth_chroma,
+    chroma_array_type: sps.chroma_format_idc,
     ctb_log2: sps.ctb_log2_size_y,
     min_cb_log2: sps.min_cb_log2_size_y,
     min_tb_log2: sps.min_tb_log2_size_y,
@@ -117,10 +116,16 @@ pub fn ctu_frame_input(
     ctbs_w,
     ctbs_h,
     slice_addr_rs,
+    start_ts: slice_addr_rs,
+    total_ctbs,
+    simple_avail: simple,
+    entropy_coding_sync: pps.entropy_coding_sync,
+    slice_lf_across: slice.loop_filter_across,
   }
   let config : @reconstruct.ReconConfig = {
     bit_depth_luma: sps.bit_depth_luma,
     bit_depth_chroma: sps.bit_depth_chroma,
+    chroma_array_type: sps.chroma_format_idc,
     persistent_rice_adaptation: sps.persistent_rice_adaptation,
     sign_data_hiding: pps.sign_data_hiding_enabled,
     strong_intra_smoothing: sps.strong_intra_smoothing,

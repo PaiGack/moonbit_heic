@@ -299,12 +299,16 @@ pub fn rgba16(
 /// The description of one decoded item: everything the render pipeline needs
 /// that is not already in the pixel buffer.
 pub(all) struct RenderInput {
-  /// The decoded 4:2:0 luma/chroma planes and their geometry.
+  /// The decoded luma/chroma planes and their geometry. For 4:4:4
+  /// `sub_sampling_x/y = 1`; for monochrome both are 0. Defaults keep
+  /// existing 4:2:0 callers byte-identical.
   y : Bytes
   u : Bytes
   v : Bytes
   width : Int64
   height : Int64
+  sub_sampling_x : Int32
+  sub_sampling_y : Int32
   /// Colour description from `colr` (or the bitstream's VUI).
   color : @color.ColorDescription
   /// `irot` / `imir`.
@@ -328,6 +332,8 @@ pub(all) struct RenderInput16 {
   height : Int64
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  sub_sampling_x : Int32
+  sub_sampling_y : Int32
   color : @color.ColorDescription
   orientation : Orientation
   crop_rect : Crop?
@@ -348,6 +354,8 @@ pub fn render(input : RenderInput) -> @color.Rgba8 raise Error {
     input.v,
     input.width,
     input.height,
+    sub_x=input.sub_sampling_x,
+    sub_y=input.sub_sampling_y,
   )
   match input.crop_rect {
     None => ()
@@ -372,6 +380,8 @@ pub fn render16(input : RenderInput16) -> @color.Rgba16 raise Error {
     input.height,
     input.bit_depth_luma,
     input.bit_depth_chroma,
+    sub_x=input.sub_sampling_x,
+    sub_y=input.sub_sampling_y,
   )
   match input.crop_rect {
     None => ()

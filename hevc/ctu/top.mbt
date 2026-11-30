@@ -6,8 +6,8 @@
 // single-block reconstruction) is already byte-exact checked against the
 // upstream Go; this package is what finally wires them into a whole picture.
 //
-// Scope: I slices only, Main 8-bit 4:2:0, single thread, single slice,
-// single tile, no WPP. Every other Main-profile tool is implemented here:
+// Scope: I slices only, 8..16-bit 4:4:4 / 4:2:0 / monochrome, single thread,
+// single slice, single tile, no WPP. Every other Main-profile tool is implemented here:
 // SAO syntax (7.3.8.3, with merge), PCM (7.3.8.7), cu_transquant_bypass,
 // and the reconstruction config carries scaling lists / transform skip.
 // Tiles and WPP are refused by the decode layer before any bin is read; a
@@ -38,7 +38,7 @@ pub(all) enum CtuError {
 ///|
 /// The per-picture switches the CTU loop derives from the SPS/PPS/slice.
 /// They are the subset of 7.3.8 the loop actually reads; everything else is
-/// fixed for Main 8-bit 4:2:0 and asserted by UnsupportedTool above.
+/// fixed for the accepted profiles and asserted by UnsupportedTool above.
 pub(all) struct CtuParams {
   /// Picture luma dimensions, as Int32 plane coordinates.
   width : Int32
@@ -47,6 +47,10 @@ pub(all) struct CtuParams {
   /// magnitudes, PCM scaling and every prediction clip.
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  /// `ChromaArrayType` of 7.4.3.2: 0 monochrome, 1 4:2:0, 3 4:4:4. It
+  /// decides the chroma transform size, the intra smoothing eligibility and
+  /// the residual scan; 4:2:2 is not wired into this loop.
+  chroma_array_type : Int32
   ctb_log2 : Int32
   min_cb_log2 : Int32
   min_tb_log2 : Int32
@@ -93,6 +97,19 @@ pub(all) struct CtuParams {
   ctbs_h : Int32
   /// Slice segment address (in CTBs) for SAO merge availability.
   slice_addr_rs : Int32
+  /// The first CTB of this segment in tile-scan order. Slice segments are
+  /// ordered by tile scan (7.4.7.1), not by raster order.
+  start_ts : Int32
+  /// Total CTBs of the picture.
+  total_ctbs : Int32
+  /// Whether the tile scan is the identity and no slice boundary can cut
+  /// neighbour availability (the M3 fast path).
+  simple_avail : Bool
+  /// 9.3.1 wavefront parallel decoding: a CTB row starts from the context
+  /// state of the previous row after its second CTB.
+  entropy_coding_sync : Bool
+  /// `loop_filter_across_slice_flag` of this segment (7.3.6.1).
+  slice_lf_across : Bool
 }
 
 ///|
@@ -270,6 +287,17 @@ priv struct CtuState {
   sao : Array[Array[@syntax.SaoParams]]
   /// `cu_transquant_bypass_flag` of the current coding unit.
   mut bypass : Bool
+  /// 6.5.1 tile scan and the per-CTB slice-segment ownership that 6.4.1's
+  /// availability process consults when the picture is not the M3 fast path.
+  scan : @geometry.ScanGeometry
+  /// The independent slice-segment's starting raster address for every CTB
+  /// decoded so far; -1 where no segment has claimed the CTB yet.
+  ctb_slice : Array[Int32]
+  /// loop_filter_across flags indexed by independent slice-segment address.
+  mut slice_lf : Array[Bool]
+  /// Wavefront context state saved after the second CTB of the previous row.
+  saved : Array[Int32]
+  has_saved : Bool
 }
 
 ///|
@@ -324,19 +352,46 @@ fn fill(
 }
 
 ///|
+/// 6.4.1 availability for the CTU loop. The M3 fast path uses the pure
+/// z-scan table; with tiles or several slices the scan and CTB slice owner
+/// tables also take part.
+fn ctu_available(
+  st : CtuState,
+  x : Int32,
+  y : Int32,
+  nx : Int32,
+  ny : Int32,
+) -> Bool {
+  if st.params.simple_avail {
+    st.geom.available(x, y, nx, ny)
+  } else {
+    @geometry.available_in_scan(
+      st.geom,
+      st.scan,
+      st.ctb_slice,
+      st.params.slice_addr_rs,
+      x,
+      y,
+      nx,
+      ny,
+    )
+  }
+}
+
+///|
 /// 9.3.4.2.2: split_cu_flag context from the two neighbours' CU depths.
 fn split_cu_ctx(st : CtuState, x : Int32, y : Int32, depth : Int32) -> Int32 {
   let mut ctx = 0
   let idx_l = st.geom.tb_index(x - 1, y)
   let idx_a = st.geom.tb_index(x, y - 1)
   if x > 0 &&
-    st.geom.available(x, y, x - 1, y) &&
+    ctu_available(st, x, y, x - 1, y) &&
     idx_l < st.cu_depth.length() &&
     st.cu_depth[idx_l] > depth {
     ctx += 1
   }
   if y > 0 &&
-    st.geom.available(x, y, x, y - 1) &&
+    ctu_available(st, x, y, x, y - 1) &&
     idx_a < st.cu_depth.length() &&
     st.cu_depth[idx_a] > depth {
     ctx += 1
@@ -355,13 +410,13 @@ fn predict_qp(st : CtuState, x : Int32, y : Int32) -> Int32 {
   let il = st.geom.tb_index(x - 1, y)
   let ia = st.geom.tb_index(x, y - 1)
   if x > 0 &&
-    st.geom.available(x, y, x - 1, y) &&
+    ctu_available(st, x, y, x - 1, y) &&
     ((x - 1) & mask) == (x & mask) &&
     il < st.qp_y.length() {
     a = st.qp_y[il]
   }
   if y > 0 &&
-    st.geom.available(x, y, x, y - 1) &&
+    ctu_available(st, x, y, x, y - 1) &&
     ((y - 1) & mask) == (y & mask) &&
     ia < st.qp_y.length() {
     b = st.qp_y[ia]
@@ -447,11 +502,11 @@ fn mpm_candidates(st : CtuState, x : Int32, y : Int32) -> Array[Int32] {
   let mask = -(1 << st.params.ctb_log2)
   let il = st.geom.tb_index(x - 1, y)
   let ia = st.geom.tb_index(x, y - 1)
-  if x > 0 && st.geom.available(x, y, x - 1, y) && il < st.intra_mode.length() {
+  if x > 0 && ctu_available(st, x, y, x - 1, y) && il < st.intra_mode.length() {
     cand_a = st.intra_mode[il]
   }
   if y > 0 &&
-    st.geom.available(x, y, x, y - 1) &&
+    ctu_available(st, x, y, x, y - 1) &&
     y - 1 >= (y & mask) &&
     ia < st.intra_mode.length() {
     cand_b = st.intra_mode[ia]
@@ -558,7 +613,11 @@ fn component_qp(st : CtuState, c_idx : Int32, luma_qp : Int32) -> Int32 {
   } else {
     st.params.cb_qp_offset + st.cu_off_cb
   }
-  @recon.chroma_qp(clip_i32(luma_qp + off, -off_c, 57), 1) + off_c
+  @recon.chroma_qp(
+    clip_i32(luma_qp + off, -off_c, 57),
+    st.params.chroma_array_type,
+  ) +
+  off_c
 }
 
 ///|
@@ -598,6 +657,7 @@ fn reconstruct_tb(
       cbf,
       st.config,
       st.bypass,
+      avail_fn=fn(cx, cy, nx, ny) { ctu_available(st, cx, cy, nx, ny) },
     ) {
     Ok(_) => Ok(())
     Err(_) => Err(BadReconstruct)
@@ -666,44 +726,54 @@ fn transform_unit(
     Err(e) => return Err(e)
   }
 
-  // 4:2:0 chroma: one TB per component at log2_size-1, except a 4x4 luma
-  // TU (log2_size 2) whose chroma is deferred to the last of four siblings
+  // ChromaArrayType == 0 has no chroma planes and no chroma syntax at all.
+  if st.params.chroma_array_type == 0 {
+    return Ok(())
+  }
+  // 7.3.8.9: Cb/Cr share the luma transform block's coordinates and size in
+  // 4:4:4; in 4:2:0 one TB per component is half-sized, except a 4x4 luma TU
+  // (log2_size 2) whose chroma is deferred to the last of four siblings
   // (blkIdx == 3) at the parent's base coordinates.
-  if log2_size > 2 {
-    let c_log2 = log2_size - 1
-    let cx = x / 2
-    let cy = y / 2
-    let cm_i = st.geom.tb_index(x_base, y_base)
-    let cm = if cm_i >= 0 && cm_i < st.intra_mode_c.length() {
-      st.intra_mode_c[cm_i]
+  let cat = st.params.chroma_array_type
+  let c_log2 = if cat == 3 || log2_size == 2 {
+    log2_size
+  } else {
+    log2_size - 1
+  }
+  let (cx, cy) = if cat == 3 {
+    (x, y)
+  } else if log2_size > 2 {
+    (x / 2, y / 2)
+  } else {
+    (x_base / 2, y_base / 2)
+  }
+  if cat != 3 && log2_size == 2 && blk_idx != 3 {
+    return Ok(())
+  }
+  let cm_i = st.geom.tb_index(
+    if cat == 3 {
+      x
     } else {
-      mode
-    }
-    match reconstruct_tb(st, cx, cy, c_log2, 1, cm, qp_chroma, cbf_cb) {
-      Ok(_) => ()
-      Err(e) => return Err(e)
-    }
-    match reconstruct_tb(st, cx, cy, c_log2, 2, cm, qp_chroma2, cbf_cr) {
-      Ok(_) => ()
-      Err(e) => return Err(e)
-    }
-  } else if blk_idx == 3 {
-    let cx = x_base / 2
-    let cy = y_base / 2
-    let cm_i = st.geom.tb_index(x_base, y_base)
-    let cm = if cm_i >= 0 && cm_i < st.intra_mode_c.length() {
-      st.intra_mode_c[cm_i]
+      x_base
+    },
+    if cat == 3 {
+      y
     } else {
-      mode
-    }
-    match reconstruct_tb(st, cx, cy, 2, 1, cm, qp_chroma, cbf_cb) {
-      Ok(_) => ()
-      Err(e) => return Err(e)
-    }
-    match reconstruct_tb(st, cx, cy, 2, 2, cm, qp_chroma2, cbf_cr) {
-      Ok(_) => ()
-      Err(e) => return Err(e)
-    }
+      y_base
+    },
+  )
+  let cm = if cm_i >= 0 && cm_i < st.intra_mode_c.length() {
+    st.intra_mode_c[cm_i]
+  } else {
+    mode
+  }
+  match reconstruct_tb(st, cx, cy, c_log2, 1, cm, qp_chroma, cbf_cb) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
+  match reconstruct_tb(st, cx, cy, c_log2, 2, cm, qp_chroma2, cbf_cr) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
   }
   Ok(())
 }
@@ -1008,6 +1078,56 @@ fn coding_quadtree(
 pub(all) struct CtuFrameState {
   deblock : DeblockState
   sao : Array[Array[@syntax.SaoParams]]
+  /// 6.5.1 tile scan used by the frame. The single-slice fast path passes
+  /// the identity scan.
+  scan : @geometry.ScanGeometry
+  /// First raster CTB address of the independent slice segment that decoded
+  /// each CTB; -1 until a segment claims it. 6.4.1 uses this to reject
+  /// neighbours from a different slice segment.
+  ctb_slice : Array[Int32]
+  /// loop_filter_across flags indexed by independent slice segment address.
+  mut slice_lf : Array[Bool]
+  /// WPP context state saved after the second CTB of the previous row.
+  saved : Array[Int32]
+  has_saved : Bool
+  /// Loop-filter-across flag of the currently decoding segment.
+  slice_lf_across : Bool
+  /// Latest WPP row context state, carried to a dependent slice segment.
+  wpp_contexts : Array[Int32]?
+}
+
+///|
+/// Allocate the frame-level state a picture's slice segments share.
+pub fn CtuFrameState::new(
+  width : Int32,
+  height : Int32,
+  n_ctbs : Int32,
+  simple : Bool,
+) -> CtuFrameState {
+  let sao : Array[Array[@syntax.SaoParams]] = Array::make(n_ctbs, [
+    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
+    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
+    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
+  ])
+  let owners : Array[Int32] = Array::make(n_ctbs, -1)
+  let lf : Array[Bool] = Array::make(1, false)
+  let scan = if simple {
+    @geometry.ScanGeometry::single(n_ctbs)
+  } else {
+    // The caller replaces this with the real tile grid before decoding.
+    @geometry.ScanGeometry::single(n_ctbs)
+  }
+  {
+    deblock: new_deblock_state(width, height),
+    sao,
+    scan,
+    ctb_slice: owners,
+    slice_lf: lf,
+    saved: Array::make(179, 0),
+    has_saved: false,
+    slice_lf_across: true,
+    wpp_contexts: None,
+  }
 }
 
 ///|
@@ -1018,8 +1138,13 @@ pub(all) struct CtuFrameState {
 /// checked @syntax.decode_sao.
 fn parse_sao_ctb(st : CtuState, rs : Int32) -> Result[Unit, CtuError] {
   let w = st.params.ctbs_w
-  let left_avail = rs % w > 0 && rs - 1 >= st.params.slice_addr_rs
-  let up_avail = rs >= w && rs - w >= st.params.slice_addr_rs
+  let ts = st.scan.rs_to_ts[rs]
+  let left_avail = rs % w > 0 &&
+    rs - 1 >= st.params.slice_addr_rs &&
+    st.scan.tile_id[ts] == st.scan.tile_id[st.scan.rs_to_ts[rs - 1]]
+  let up_avail = rs >= w &&
+    rs - w >= st.params.slice_addr_rs &&
+    st.scan.tile_id[ts] == st.scan.tile_id[st.scan.rs_to_ts[rs - w]]
   let mut merge_left = false
   let mut merge_up = false
   if left_avail {
@@ -1152,40 +1277,38 @@ fn pcm_sample(
 }
 
 ///|
-/// Reconstruct one whole I picture's CTU layer into `planes`. The CABAC
-/// decoder must already be initialised at the slice data and its contexts
-/// seeded for the slice QP/type. CTBs are visited in raster order (single
-/// tile), each followed by an end_of_slice_segment_flag terminate bin; a
-/// terminating bin ends the walk.
+/// Reconstruct one slice segment's CTU layer into `planes`. The CABAC decoder
+/// must already be initialised at the first substream and its contexts seeded
+/// (or carried over from a dependent segment). CTBs are visited in tile-scan
+/// order; tiles / WPP rows start a new substream at an entry point, and an
+/// `end_of_slice_segment_flag` terminate bin ends the walk.
 ///
-/// This is the frame-level orchestration M3 was missing: it is the first
-/// entry point that turns a slice's CABAC substream into a whole picture of
-/// pixels, by driving the quadtree/TU/PU syntax in spec order.
-pub fn decode_ctu_frame(
+/// With one tile, one slice and no WPP this is exactly the M3 single-slice
+/// walk: `scan` is the identity and `end_of_slice_segment_flag` is read once
+/// per CTB until one terminates. Framing state (tile scan, CTB slice owners,
+/// saved WPP contexts) is carried in `state` across slice segments so that
+/// availability and deblocking see the whole picture.
+pub fn decode_ctu_range(
   dec : @cabac.Decoder,
   geom : @geometry.Geometry,
   params : CtuParams,
   planes : CtuPlanes,
   config : @reconstruct.ReconConfig,
+  state : CtuFrameState,
+  starts : Array[Substream],
+  carry_contexts : Array[Int32]?,
+  cabac_init : Bool,
+  init_contexts : Bool,
 ) -> Result[CtuFrameState, CtuError] {
   let n_tb = geom.min_tb_w * geom.min_tb_h
-  let deblock = new_deblock_state(params.width, params.height)
-  let ctbs_w = (params.width + (1 << params.ctb_log2) - 1) /
-    (1 << params.ctb_log2)
-  let ctbs_h = (params.height + (1 << params.ctb_log2) - 1) /
-    (1 << params.ctb_log2)
-  let sao : Array[Array[@syntax.SaoParams]] = Array::make(ctbs_w * ctbs_h, [
-    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
-    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
-    { type_idx: 0, offset: [0, 0, 0, 0], band: 0, class_: 0, },
-  ])
+  let ctbs_w = params.ctbs_w
   let st : CtuState = {
     dec,
     geom,
     params,
     planes,
     config,
-    deblock,
+    deblock: state.deblock,
     intra_mode: Array::make(n_tb, @syntax.intra_dc),
     intra_mode_c: Array::make(n_tb, @syntax.intra_dc),
     cu_depth: Array::make(n_tb, 0),
@@ -1198,32 +1321,149 @@ pub fn decode_ctu_frame(
     cu_off_cb: 0,
     cu_off_cr: 0,
     cur_intra: true,
-    sao,
+    sao: state.sao,
     bypass: false,
+    scan: state.scan,
+    ctb_slice: state.ctb_slice,
+    slice_lf: state.slice_lf,
+    saved: state.saved,
+    has_saved: state.has_saved,
   }
   let ctb = 1 << params.ctb_log2
-  for cy in 0..<ctbs_h {
-    for cx in 0..<ctbs_w {
-      let x = cx * ctb
-      let y = cy * ctb
-      let rs = cy * ctbs_w + cx
-      // 7.3.8.2: SAO syntax precedes the quadtree for each CTB.
-      if params.sao_luma || params.sao_chroma {
-        match parse_sao_ctb(st, rs) {
-          Ok(_) => ()
-          Err(e) => return Err(e)
+  let wpp = params.entropy_coding_sync
+  let mut sub = 0
+  let mut saved_contexts : Array[Int32]? = None
+  // A dependent segment inherits the previous segment's WPP row state and
+  // its saved row contexts (the CABAC decoder state itself is in `dec`).
+  if carry_contexts is Some(_) {
+    saved_contexts = carry_contexts
+  }
+  if init_contexts && carry_contexts is None {
+    dec.init_contexts(params.slice_qp_y, 2, cabac_init)
+  }
+  let mut ts = params.start_ts
+  while ts < params.total_ctbs {
+    let rs = st.scan.ts_to_rs[ts]
+    let cx = rs % ctbs_w
+    let cy = rs / ctbs_w
+    let x = cx * ctb
+    let y = cy * ctb
+    if wpp && cx == 0 {
+      // 9.3.1: a row takes its contexts from the block above-right of its
+      // first CTB, provided both are in the same tile and the neighbour is
+      // available. A new slice starting on a row boundary initialises them.
+      let top = rs - ctbs_w + 1
+      let avail_top = ctbs_w >= 2 &&
+        rs >= ctbs_w &&
+        top >= params.slice_addr_rs &&
+        st.scan.tile_id[st.scan.rs_to_ts[rs]] ==
+        st.scan.tile_id[st.scan.rs_to_ts[top]]
+      let one_wide = ctbs_w < 2 && rs > 0
+      if avail_top && saved_contexts is Some(_) {
+        st.dec.set_states(saved_contexts.unwrap()) catch {
+          _ => return Err(BadBin)
         }
+      } else if ts > params.start_ts || one_wide {
+        st.dec.init_contexts(params.slice_qp_y, 2, cabac_init)
       }
-      match coding_quadtree(st, x, y, params.ctb_log2, 0) {
+      st.qp_y_prev = params.slice_qp_y
+    }
+    st.ctb_slice[rs] = params.slice_addr_rs
+    if params.slice_addr_rs >= st.slice_lf.length() {
+      // The array grows as independent segments declare themselves.
+      let grown : Array[Bool] = Array::make(params.slice_addr_rs + 1, false)
+      for i in 0..<st.slice_lf.length() {
+        grown[i] = st.slice_lf[i]
+      }
+      st.slice_lf = grown
+    }
+    st.slice_lf[params.slice_addr_rs] = params.slice_lf_across
+    // 7.3.8.2: SAO syntax precedes the quadtree for each CTB.
+    if params.sao_luma || params.sao_chroma {
+      match parse_sao_ctb(st, rs) {
         Ok(_) => ()
         Err(e) => return Err(e)
       }
-      // 7.3.8.1 end_of_slice_segment_flag via decodeTerminate. Use st.dec
-      // (not the outer binding) so a PCM restart stays in step.
-      if st.dec.decode_terminate() != 0 {
-        return Ok({ deblock: st.deblock, sao: st.sao, })
-      }
     }
+    match coding_quadtree(st, x, y, params.ctb_log2, 0) {
+      Ok(_) => ()
+      Err(e) => return Err(e)
+    }
+    if wpp && cx == 1 {
+      saved_contexts = Some(st.dec.states())
+    }
+    // 7.3.8.1 end_of_slice_segment_flag via decodeTerminate. Use st.dec
+    // (not the outer binding) so a PCM restart stays in step.
+    if st.dec.decode_terminate() != 0 {
+      break
+    }
+    let end_row = wpp && cx == ctbs_w - 1
+    let end_tile = ts + 1 < params.total_ctbs &&
+      st.scan.tile_id[ts + 1] != st.scan.tile_id[ts]
+    if end_row || end_tile {
+      if st.dec.decode_terminate() == 0 {
+        return Err(BadSyntax)
+      }
+      sub = sub + 1
+      if sub >= starts.length() {
+        return Err(BadSyntax)
+      }
+      let next = starts[sub]
+      st.dec.restart_at(next.offset) catch {
+        _ => return Err(BadBin)
+      }
+      // Only a tile boundary resets the contexts; a WPP row restart keeps
+      // the state saved after the previous row's second CTB.
+      let init = end_tile
+      if init {
+        st.dec.init_contexts(params.slice_qp_y, 2, cabac_init)
+        saved_contexts = None
+      }
+      st.qp_y_prev = params.slice_qp_y
+    }
+    ts = ts + 1
   }
-  Ok({ deblock: st.deblock, sao: st.sao, })
+  let out : CtuFrameState = {
+    deblock: st.deblock,
+    sao: st.sao,
+    scan: st.scan,
+    ctb_slice: st.ctb_slice,
+    slice_lf: st.slice_lf,
+    saved: st.saved,
+    has_saved: st.has_saved,
+    slice_lf_across: params.slice_lf_across,
+    wpp_contexts: saved_contexts,
+  }
+  Ok(out)
+}
+
+///|
+/// Reconstruct one whole I picture's CTU layer into `planes` from a single
+/// slice segment. Retained for callers that only need the M3 fast path.
+pub fn decode_ctu_frame(
+  dec : @cabac.Decoder,
+  geom : @geometry.Geometry,
+  params : CtuParams,
+  planes : CtuPlanes,
+  config : @reconstruct.ReconConfig,
+) -> Result[CtuFrameState, CtuError] {
+  let st = CtuFrameState::new(
+    params.width,
+    params.height,
+    params.ctbs_w * params.ctbs_h,
+    true,
+  )
+  let starts = [Substream::{ offset: 0, tile_start: true, }]
+  decode_ctu_range(
+    dec,
+    geom,
+    params,
+    planes,
+    config,
+    st,
+    starts,
+    None,
+    false,
+    false,
+  )
 }

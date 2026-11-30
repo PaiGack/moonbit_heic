@@ -73,17 +73,33 @@ fn sao_frame_impl(
   sao_on : Bool,
   bit_depth_luma : Int32,
   bit_depth_chroma : Int32,
+  edge_ok~ : (Int32, Int32, Int32, Int32) -> Bool = fn(_px, _py, _qx, _qy) {
+    true
+  },
+  sub_width_c : Int32,
+  sub_height_c : Int32,
 ) -> Result[Unit, SaoError] {
   if !sao_on {
     return Ok(())
   }
   let w = st.width
   let h = st.height
-  if w <= 0 || h <= 0 || w % 2 != 0 || h % 2 != 0 {
+  if w <= 0 ||
+    h <= 0 ||
+    w % 2 != 0 ||
+    h % 2 != 0 ||
+    sub_width_c < 1 ||
+    sub_width_c > 2 ||
+    sub_height_c < 1 ||
+    sub_height_c > 2 {
     return Err(InvalidDimensions)
   }
+  let swc = sub_width_c.to_int64()
+  let shc = sub_height_c.to_int64()
   let luma_len : Int64 = w.to_int64() * h.to_int64()
-  let chroma_len : Int64 = w.to_int64() / 2L * (h.to_int64() / 2L)
+  let chroma_len : Int64 = (w.to_int64() + swc - 1L) /
+    swc *
+    ((h.to_int64() + shc - 1L) / shc)
   if planes.y.length().to_int64() < luma_len ||
     planes.cb.length().to_int64() < chroma_len ||
     planes.cr.length().to_int64() < chroma_len {
@@ -98,15 +114,15 @@ fn sao_frame_impl(
   let src_cb = planes.cb.copy()
   let src_cr = planes.cr.copy()
   for c_idx in 0..<3 {
-    let sw = if c_idx > 0 { 2 } else { 1 }
-    let sh = if c_idx > 0 { 2 } else { 1 }
+    let sw = if c_idx > 0 { sub_width_c } else { 1 }
+    let sh = if c_idx > 0 { sub_height_c } else { 1 }
     // 8.7.3: the band shift and the sample clip follow the component depth.
     let depth = if c_idx == 0 { bit_depth_luma } else { bit_depth_chroma }
     let shift = depth - 5
     let max_v = (1 << depth) - 1
     let pw = w / sw
     let ph = h / sh
-    let stride = if c_idx > 0 { w / 2 } else { w }
+    let stride = if c_idx > 0 { (w + sub_width_c - 1) / sub_width_c } else { w }
     let plane = if c_idx == 0 {
       planes.y
     } else if c_idx == 1 {
@@ -180,7 +196,7 @@ fn sao_frame_impl(
           while xx < ilo {
             sao_sample(
               plane, src, st, stride, pw, ph, sw, sh, xx, y, p, a0, a1, b0, b1, is_band,
-              shift, max_v,
+              shift, max_v, edge_ok,
             )
             xx += 1
           }
@@ -188,7 +204,7 @@ fn sao_frame_impl(
           while xx < row_xhi {
             sao_sample(
               plane, src, st, stride, pw, ph, sw, sh, xx, y, p, a0, a1, b0, b1, is_band,
-              shift, max_v,
+              shift, max_v, edge_ok,
             )
             xx += 1
           }
@@ -263,6 +279,7 @@ fn sao_sample(
   is_band : Bool,
   shift : Int32,
   max_v : Int32,
+  edge_ok : (Int32, Int32, Int32, Int32) -> Bool,
 ) -> Unit {
   let ti = tb_index(st, x * sw, y * sh)
   if ti >= 0 && ti < st.no_filter.length() && st.no_filter[ti] {
@@ -286,6 +303,10 @@ fn sao_sample(
     y + b1 >= ph {
     return
   }
+  if !edge_ok(x * sw, y * sh, (x + a0) * sw, (y + a1) * sh) ||
+    !edge_ok(x * sw, y * sh, (x + b0) * sw, (y + b1) * sh) {
+    return
+  }
   let va = src[(y + a1) * stride + x + a0]
   let vb = src[(y + b1) * stride + x + b0]
   let cat = sign_i32(v - va) + sign_i32(v - vb)
@@ -306,6 +327,11 @@ pub fn sao_frame(
   sao_on : Bool,
   bit_depth_luma~ : Int32 = 8,
   bit_depth_chroma~ : Int32 = 8,
+  edge_ok~ : (Int32, Int32, Int32, Int32) -> Bool = fn(_px, _py, _qx, _qy) {
+    true
+  },
+  sub_width_c~ : Int32 = 2,
+  sub_height_c~ : Int32 = 2,
 ) -> Result[Unit, SaoError] {
   sao_frame_impl(
     planes,
@@ -314,6 +340,9 @@ pub fn sao_frame(
     sao_on,
     bit_depth_luma,
     bit_depth_chroma,
+    edge_ok~,
+    sub_width_c,
+    sub_height_c,
   )
 }
 
@@ -331,12 +360,20 @@ pub fn sao_frame_components(
   sao_chroma : Bool,
   bit_depth_luma~ : Int32 = 8,
   bit_depth_chroma~ : Int32 = 8,
+  edge_ok~ : (Int32, Int32, Int32, Int32) -> Bool = fn(_px, _py, _qx, _qy) {
+    true
+  },
+  sub_width_c~ : Int32 = 2,
+  sub_height_c~ : Int32 = 2,
+  chroma_array_type~ : Int32 = 1,
 ) -> Result[Unit, SaoError] {
   sao_frame_impl(
     planes,
     st,
     fn(ctb : Int32, c_idx : Int32) -> SaoParams {
-      if ctb >= params.length() || c_idx >= params[ctb].length() {
+      if ctb >= params.length() ||
+        c_idx >= params[ctb].length() ||
+        (c_idx > 0 && chroma_array_type == 0) {
         { type_idx: 0, class: 0, band: 0, offset: [0, 0, 0, 0], }
       } else if (c_idx == 0 && !sao_luma) || (c_idx > 0 && !sao_chroma) {
         { type_idx: 0, class: 0, band: 0, offset: [0, 0, 0, 0], }
@@ -347,5 +384,8 @@ pub fn sao_frame_components(
     true,
     bit_depth_luma,
     bit_depth_chroma,
+    edge_ok~,
+    sub_width_c,
+    sub_height_c,
   )
 }

@@ -353,24 +353,46 @@ pub fn deblock_frame(
   deblock_off : Bool,
   bit_depth_luma~ : Int32 = 8,
   bit_depth_chroma~ : Int32 = 8,
+  edge_ok~ : (Int32, Int32, Int32, Int32) -> Bool = fn(_px, _py, _qx, _qy) {
+    true
+  },
+  sub_width_c~ : Int32 = 2,
+  sub_height_c~ : Int32 = 2,
+  chroma_array_type~ : Int32 = 1,
 ) -> Result[Unit, FilterError] {
   let w = st.width
   let h = st.height
-  if w <= 0 || h <= 0 || w % 2 != 0 || h % 2 != 0 {
+  if w <= 0 ||
+    h <= 0 ||
+    w % 2 != 0 ||
+    h % 2 != 0 ||
+    sub_width_c < 1 ||
+    sub_width_c > 2 ||
+    sub_height_c < 1 ||
+    sub_height_c > 2 {
     return Err(InvalidDimensions)
   }
+  let sw = sub_width_c.to_int64()
+  let sh = sub_height_c.to_int64()
   let luma_len : Int64 = w.to_int64() * h.to_int64()
-  let chroma_len : Int64 = w.to_int64() / 2L * (h.to_int64() / 2L)
+  let chroma_len : Int64 = (w.to_int64() + sw - 1L) /
+    sw *
+    ((h.to_int64() + sh - 1L) / sh)
   if planes.y.length().to_int64() < luma_len ||
-    planes.cb.length().to_int64() < chroma_len ||
-    planes.cr.length().to_int64() < chroma_len {
+    (
+      chroma_array_type != 0 &&
+      (
+        planes.cb.length().to_int64() < chroma_len ||
+        planes.cr.length().to_int64() < chroma_len
+      )
+    ) {
     return Err(ShortPlane)
   }
-  if deblock_off {
+  if deblock_off || chroma_array_type == 0 {
     return Ok(())
   }
   let stride_y = w
-  let stride_c = w / 2
+  let stride_c = (w + sub_width_c - 1) / sub_width_c
   for vertical in [true, false] {
     let mut y = 0
     while y < h {
@@ -379,7 +401,8 @@ pub fn deblock_frame(
         if !((vertical && x == 0) || (!vertical && y == 0)) {
           deblock_edge(
             planes, st, qp_y, beta_off, tc_off, x, y, vertical, stride_y, stride_c,
-            bit_depth_luma, bit_depth_chroma,
+            bit_depth_luma, bit_depth_chroma, edge_ok, sub_width_c, sub_height_c,
+            chroma_array_type,
           )
         }
         x += 8
@@ -406,6 +429,10 @@ fn deblock_edge(
   stride_c : Int32,
   bit_depth_luma : Int32,
   bit_depth_chroma : Int32,
+  edge_ok : (Int32, Int32, Int32, Int32) -> Bool,
+  sub_width_c : Int32,
+  sub_height_c : Int32,
+  chroma_array_type : Int32,
 ) -> Unit {
   let w = st.width
   let h = st.height
@@ -421,6 +448,9 @@ fn deblock_edge(
     let qx = if vertical { x } else { x + k }
     let qy = if vertical { y + k } else { y }
     if qy >= h || qx >= w {
+      continue
+    }
+    if !edge_ok(px, py, qx, qy) {
       continue
     }
     let bs = boundary_strength(st, px, py, qx, qy, vertical)
@@ -441,7 +471,11 @@ fn deblock_edge(
       plan[g] = Some(deblock_luma_plan(strip, bt.beta, bt.tc))
     }
     if bs == 2 {
-      if (vertical && x % 16 != 0) || (!vertical && y % 16 != 0) {
+      // 8.7.2.2: chroma edges run on the chroma grid. 4:4:4 has one at
+      // every 8x8 luma edge; 4:2:0 only every other one.
+      let cx = x / sub_width_c
+      let cy = y / sub_height_c
+      if (vertical && cx % 8 != 0) || (!vertical && cy % 8 != 0) {
         continue
       }
       on_c[g] = true
@@ -453,7 +487,7 @@ fn deblock_edge(
     if !on_c[g] {
       continue
     }
-    let qp_cb = chroma_qp(clip3(qp_c[g], 0, 57), 1)
+    let qp_cb = chroma_qp(clip3(qp_c[g], 0, 57), chroma_array_type)
     let bt = beta_tc(qp_cb, 2, beta_off, tc_off, bit_depth_chroma)
     let tc = bt.tc
     let max_c = (1 << bit_depth_chroma) - 1
@@ -462,7 +496,7 @@ fn deblock_edge(
     }
     let cx = if vertical { x } else { x + 4 * g }
     let cy = if vertical { y + 4 * g } else { y }
-    let base = cy / 2 * stride_c + cx / 2
+    let base = cy / sub_height_c * stride_c + cx / sub_width_c
     let step = if vertical { 1 } else { stride_c }
     let line = if vertical { stride_c } else { 1 }
     for l in 0..<2 {

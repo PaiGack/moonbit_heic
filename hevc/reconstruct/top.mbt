@@ -41,6 +41,9 @@ pub(all) struct ReconConfig {
   /// value every single-block golden fixture was exported at.
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  /// `ChromaArrayType` of 7.4.3.2, used by the reference smoothing and the
+  /// residual coefficient scan. Existing fixtures construct this with 1.
+  chroma_array_type : Int32
   /// `persistent_rice_adaptation_enabled_flag` of the SPS.
   persistent_rice_adaptation : Bool
   /// `sign_data_hiding_enabled_flag` of the PPS: changes the residual
@@ -77,6 +80,7 @@ pub fn ReconConfig::default() -> ReconConfig {
   {
     bit_depth_luma: 8,
     bit_depth_chroma: 8,
+    chroma_array_type: 1,
     persistent_rice_adaptation: false,
     sign_data_hiding: false,
     strong_intra_smoothing: false,
@@ -221,6 +225,9 @@ pub fn reconstruct_block_full(
   cbf : Bool,
   config : ReconConfig,
   bypass : Bool,
+  avail_fn~ : (Int32, Int32, Int32, Int32) -> Bool = fn(_x, _y, _nx, _ny) {
+    false
+  },
 ) -> Result[Unit, ReconstructError] {
   if log2_size < 2 || log2_size > 5 || c_idx < 0 || c_idx > 2 {
     return Err(InvalidBlock)
@@ -238,9 +245,11 @@ pub fn reconstruct_block_full(
   }
 
   // 8.4.4.2.2 gather + substitute, then 8.4.4.2.3 smoothing and 8.4.4.2
-  // prediction. chroma_array_type is 1 (4:2:0); the smoothing switches come
-  // from the picture's SPS via `config`.
-  let gathered = @geometry.gather_ref(
+  // prediction. The smoothing switches come from the picture's SPS via
+  // `config`; 4:4:4 chroma is smoothed like luma, 4:2:0 is not. Framing
+  // availability from the tiles agent is combined with chroma subsampling.
+  let sub_c = if config.chroma_array_type == 3 { 1 } else { 2 }
+  let gathered = @geometry.gather_ref_with_avail(
     geom,
     plane,
     stride,
@@ -248,8 +257,11 @@ pub fn reconstruct_block_full(
     y,
     n,
     c_idx,
-    2,
-    2,
+    sub_c,
+    sub_c,
+    fn(cx, cy, nx, ny) {
+      avail_fn(cx, cy, nx, ny) || geom.available(cx, cy, nx, ny)
+    },
     bit_depth~,
   )
   let r = @recon.RefSamples::new(n, gathered.s)
@@ -257,7 +269,7 @@ pub fn reconstruct_block_full(
     mode,
     c_idx,
     bit_depth,
-    1,
+    config.chroma_array_type,
     config.strong_intra_smoothing,
     config.intra_smoothing_disabled,
   )
@@ -283,7 +295,7 @@ pub fn reconstruct_block_full(
   }
   let params : @residual.ResidualParams = {
     persistent_rice_adaptation: config.persistent_rice_adaptation,
-    chroma_array_type: 1,
+    chroma_array_type: config.chroma_array_type,
     // Extended precision is refused by parse_sps, so sps.coeffRange is 0
     // for every depth this port accepts.
     coeff_range: 0,

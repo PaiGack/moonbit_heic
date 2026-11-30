@@ -4,7 +4,11 @@ package "PaiGack/heic/hevc/geometry"
 // Values
 pub let avail_cases : Array[AvailCase]
 
+pub fn available_in_scan(Geometry, ScanGeometry, Array[Int32], Int32, Int32, Int32, Int32, Int32) -> Bool
+
 pub fn gather_ref(Geometry, Array[Int32], Int32, Int32, Int32, Int32, Int32, Int32, Int32, bit_depth? : Int32) -> RefResult
+
+pub fn gather_ref_with_avail(Geometry, Array[Int32], Int32, Int32, Int32, Int32, Int32, Int32, Int32, (Int32, Int32, Int32, Int32) -> Bool, bit_depth? : Int32) -> RefResult
 
 pub let mta_cases : Array[MtaCase]
 
@@ -70,6 +74,15 @@ pub(all) struct RefResult {
   s : Array[Int32]
   avail : Array[Bool]
 }
+
+pub(all) struct ScanGeometry {
+  rs_to_ts : Array[Int32]
+  ts_to_rs : Array[Int32]
+  tile_id : Array[Int32]
+  simple : Bool
+}
+pub fn ScanGeometry::new(Int32, Int32, Array[Int32], Array[Int32]) -> Self?
+pub fn ScanGeometry::single(Int32) -> Self
 
 // Type aliases
 

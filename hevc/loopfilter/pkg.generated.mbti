@@ -16,7 +16,7 @@ pub fn chroma_qp(Int32, Int32) -> Int32
 
 pub let deblock_cases : Array[DeblockCase]
 
-pub fn deblock_frame(Planes, FilterState, Int32, Int32, Int32, Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32) -> Result[Unit, FilterError]
+pub fn deblock_frame(Planes, FilterState, Int32, Int32, Int32, Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32, edge_ok? : (Int32, Int32, Int32, Int32) -> Bool, sub_width_c? : Int32, sub_height_c? : Int32, chroma_array_type? : Int32) -> Result[Unit, FilterError]
 
 pub fn deblock_luma_apply(Array[Int32], LumaPlan, Int32, Bool, Bool) -> Array[Int32]
 
@@ -166,9 +166,9 @@ pub let sao_edge_cases : Array[SaoEdgeCase]
 
 pub fn sao_edge_row(Array[Int32], Array[Int32], Array[Int32], Array[Int32], Int32) -> Array[Int32]
 
-pub fn sao_frame(Planes, FilterState, Array[SaoParams], Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32) -> Result[Unit, SaoError]
+pub fn sao_frame(Planes, FilterState, Array[SaoParams], Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32, edge_ok? : (Int32, Int32, Int32, Int32) -> Bool, sub_width_c? : Int32, sub_height_c? : Int32) -> Result[Unit, SaoError]
 
-pub fn sao_frame_components(Planes, FilterState, Array[Array[SaoParams]], Bool, Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32) -> Result[Unit, SaoError]
+pub fn sao_frame_components(Planes, FilterState, Array[Array[SaoParams]], Bool, Bool, bit_depth_luma? : Int32, bit_depth_chroma? : Int32, edge_ok? : (Int32, Int32, Int32, Int32) -> Bool, sub_width_c? : Int32, sub_height_c? : Int32, chroma_array_type? : Int32) -> Result[Unit, SaoError]
 
 // Errors
 

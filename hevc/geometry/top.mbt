@@ -147,16 +147,11 @@ pub(all) struct RefResult {
 }
 
 ///|
-/// 8.4.4.2.2 gatherRef + substitute. `plane` carries the working component's
-/// samples (0..255), `x`/`y`/`n` are component coordinates and size. For a
-/// chroma block the coordinates are scaled back to luma (`* sub_w`/`* sub_h`)
-/// before the z-scan availability lookup, exactly as upstream does.
-///
-/// Availability is uniform across a min-TB, so it is derived once per min-TB
-/// (lastTb caching). The plane is read only where a sample is available; a
-/// missing neighbour inherits its predecessor (or mid-grey 128 for 8-bit when
-/// none is available).
-pub fn gather_ref(
+/// 8.4.4.2.2 gatherRef + substitute with a caller-supplied availability
+/// predicate (6.4.1 with tile/slice checks). The fast path calls this with
+/// `Geometry::available`; the framing-aware CTU loop passes a closure that
+/// additionally checks the tile scan and slice ownership tables.
+pub fn gather_ref_with_avail(
   geom : Geometry,
   plane : Array[Int32],
   stride : Int32,
@@ -166,6 +161,7 @@ pub fn gather_ref(
   c_idx : Int32,
   sub_w : Int32,
   sub_h : Int32,
+  avail_fn : (Int32, Int32, Int32, Int32) -> Bool,
   bit_depth~ : Int32 = 8,
 ) -> RefResult {
   let sw = if c_idx > 0 { sub_w } else { 1 }
@@ -195,7 +191,7 @@ pub fn gather_ref(
       let tb = geom.tb_index(nx * sw, ny * sh)
       if tb != last_tb {
         last_tb = tb
-        last_ok = geom.available(x * sw, y * sh, nx * sw, ny * sh)
+        last_ok = avail_fn(x * sw, y * sh, nx * sw, ny * sh)
       }
       ok = last_ok
     }
@@ -207,7 +203,19 @@ pub fn gather_ref(
       }
     }
   }
-  // 8.4.4.2.2 substitute.
+  substitute_ref(s, avail, bit_depth)
+  { s, avail, }
+}
+
+///|
+/// 8.4.4.2.2 substitution, shared by `gather_ref` and the framing-aware
+/// variant.
+fn substitute_ref(
+  s : Array[Int32],
+  avail : Array[Bool],
+  bit_depth : Int32,
+) -> Unit {
+  let size = s.length()
   let mut first = -1
   for i in 0..<size {
     if avail[i] {
@@ -216,7 +224,6 @@ pub fn gather_ref(
     }
   }
   if first < 0 {
-    // 8.4.4.2.2: mid-grey is 1 << (bitDepth - 1), 128 only at eight bits.
     let mid = 1 << (bit_depth - 1)
     for i in 0..<size {
       s[i] = mid
@@ -229,5 +236,41 @@ pub fn gather_ref(
       }
     }
   }
-  { s, avail, }
+}
+
+///|
+/// 8.4.4.2.2 gatherRef + substitute. `plane` carries the working component's
+/// samples (0..255), `x`/`y`/`n` are component coordinates and size. For a
+/// chroma block the coordinates are scaled back to luma (`* sub_w`/`* sub_h`)
+/// before the z-scan availability lookup, exactly as upstream does.
+///
+/// Availability is uniform across a min-TB, so it is derived once per min-TB
+/// (lastTb caching). The plane is read only where a sample is available; a
+/// missing neighbour inherits its predecessor (or mid-grey 128 for 8-bit when
+/// none is available).
+pub fn gather_ref(
+  geom : Geometry,
+  plane : Array[Int32],
+  stride : Int32,
+  x : Int32,
+  y : Int32,
+  n : Int32,
+  c_idx : Int32,
+  sub_w : Int32,
+  sub_h : Int32,
+  bit_depth~ : Int32 = 8,
+) -> RefResult {
+  gather_ref_with_avail(
+    geom,
+    plane,
+    stride,
+    x,
+    y,
+    n,
+    c_idx,
+    sub_w,
+    sub_h,
+    fn(cx, cy, nx, ny) { geom.available(cx, cy, nx, ny) },
+    bit_depth~,
+  )
 }

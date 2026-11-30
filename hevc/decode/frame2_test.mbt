@@ -150,31 +150,48 @@ test "malformed tool bitstreams return DecodeError, never trap" {
 }
 
 ///|
-test "multi-slice and WPP/tiles streams are refused, not half-decoded" {
-  // A second slice is its own CABAC substream, so decode_i_frame refuses it
-  // with NotImplemented rather than returning a half picture. WPP and tiles
-  // remain outside this port's scope until a pixel-exact path exists.
+test "malformed framing is refused rather than half-decoded" {
+  // A second slice starting at the same CTB overlaps the first; the decoder
+  // must refuse that instead of decoding a picture twice. Tile geometry
+  // inconsistent with the picture is likewise refused.
   for c in @decode.frame2_cases {
     if c.name == "sao.h265" {
       let au = f2_au(c.stream)
       let two = { ..au, slices: [au.slices[0], au.slices[0]], }
       assert_true(
         match @decode.decode_i_frame(au.sps, au.pps, two) {
-          Err(NotImplemented) => true
+          Err(InvalidStream) => true
           _ => false
         },
       )
-      let wpp = { ..au.pps, entropy_coding_sync: true, }
+      // A dependent first segment has no predecessor to inherit state from.
+      let dep = { ..au.slices[0].header, dependent_slice_segment: true, }
+      let depau = { ..au, slices: [{ ..au.slices[0], header: dep, }], }
       assert_true(
-        match @decode.decode_i_frame(au.sps, wpp, au) {
-          Err(NotImplemented) => true
+        match @decode.decode_i_frame(au.sps, au.pps, depau) {
+          Err(InvalidStream) => true
           _ => false
         },
       )
-      let tiles = { ..au.pps, tiles_enabled: true, }
+    }
+  }
+}
+
+///|
+test "multi-slice streams split their CABAC substreams" {
+  // A real WPP fixture from testdata would need the HEIF container layer;
+  // this test checks the decode-layer seam instead: the first segment of a
+  // duplicated AU still decodes, and a second segment at the same CTB is
+  // rejected rather than overwriting the picture.
+  for c in @decode.frame2_cases {
+    if c.name == "sao.h265" {
+      let au = f2_au(c.stream)
+      let frame = @decode.decode_i_frame(au.sps, au.pps, au)
+      assert_true(frame is Ok(_))
+      let two = { ..au, slices: [au.slices[0], au.slices[0]], }
       assert_true(
-        match @decode.decode_i_frame(au.sps, tiles, au) {
-          Err(NotImplemented) => true
+        match @decode.decode_i_frame(au.sps, au.pps, two) {
+          Err(InvalidStream) => true
           _ => false
         },
       )

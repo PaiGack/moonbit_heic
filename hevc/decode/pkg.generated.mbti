@@ -11,7 +11,7 @@ import {
 // Values
 pub fn alloc_frame(@hevc.SPS) -> Result[Yuv420p, DecodeError]
 
-pub fn alloc_picture(Int64, Int64, Int32, Int32) -> Result[Yuv420p, DecodeError]
+pub fn alloc_picture(Int64, Int64, Int32, Int32, chroma_format_idc? : Int32, sub_sampling_x? : Int32, sub_sampling_y? : Int32) -> Result[Yuv420p, DecodeError]
 
 pub fn ctu_frame_input(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader, Bytes) -> Result[CtuFrameInput, UnsupportedCtuTool]
 
@@ -188,6 +188,9 @@ pub(all) struct Yuv420p {
   height : Int64
   bit_depth_luma : Int32
   bit_depth_chroma : Int32
+  chroma_format_idc : Int32
+  sub_sampling_x : Int32
+  sub_sampling_y : Int32
 }
 pub fn Yuv420p::bytes_per_sample(Self) -> Int32
 pub fn Yuv420p::total_samples(Self) -> Int64
