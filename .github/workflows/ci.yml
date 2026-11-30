@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  moonbit:
+    name: MoonBit check, test & CLI smoke
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc libc6-dev libssl-dev strace python3 openssl \
+            libheif-examples libheif-plugin-libde265
+          sudo rm -rf /var/lib/apt/lists/*
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24' # matches the toolchain used by .ide/Dockerfile / local dev
+
+      # Keep the same checks as .cnb.yml (moon check/test/info/fmt, parity,
+      # golden fixtures and end-to-end smoke), so GitHub Actions and CNB
+      # cannot drift apart.
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: toolchain is ready
+        run: |
+          moon version --all
+          node --version
+
+      - name: moon check --deny-warn
+        run:
+          moon check --deny-warn
+
+      - name: moon test
+        run:
+          moon test
+
+      # moon info 会重写 .mbti；重写后仍有 diff，说明公开接口变了却没提交。
+      - name: moon info
+        run:
+          bash scripts/ci/check-mbti.sh
+
+      - name: moon fmt --check
+        run:
+          moon fmt --check
+
+      - name: parity harness self-test
+        run:
+          bash scripts/ci/parity.sh
+
+      # 官方对照脚本的自检。CI 没有 heif-convert，也不该要求有：这里只验分组表、
+      # 分组摘要、计划输出，以及「缺 heif-convert 时优雅跳过且不落地 results.json」。
+      - name: official comparison harness self-test
+        run:
+          bash scripts/ci/compare-official.sh
+
+      # Golden 固件由已提交的真值表生成；手改导致漂移时，解码器会拿着自己的
+      # 固件自测通过，却和上游不一致。生成器与独立 JS 转录复核逐层兜住。
+      - name: golden fixtures are current
+        run:
+          bash scripts/ci/golden.sh
+
+      # M5 CLI 冒烟（16x16 I 帧，PSNR >= 45dB，含退出码）+ M4 CLI（PNG/JPEG
+      # 容器与声明几何自检）。
+      - name: end-to-end smoke
+        run:
+          bash scripts/ci/e2e.sh
+          
+      - name: Tokei (code statistics)
+        run: docker run --rm -v "$(pwd)":/src ghcr.io/xampprocky/tokei:latest .
