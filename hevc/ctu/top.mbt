@@ -1369,7 +1369,10 @@ pub fn decode_ctu_range(
         st.dec.set_states(saved_contexts.unwrap()) catch {
           _ => return Err(BadBin)
         }
-      } else if ts > params.start_ts || one_wide {
+      } else if ts > params.start_ts || one_wide || carry_contexts is Some(_) {
+        // A dependent segment at a row with no available top neighbour has
+        // no WPP state to inherit; zero-filled contexts from Decoder::new
+        // would decode wrong bins. Initialise from the slice QP instead.
         st.dec.init_contexts(params.slice_qp_y, 2, cabac_init)
       }
       st.qp_y_prev = params.slice_qp_y
