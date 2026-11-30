@@ -140,3 +140,21 @@ test "slice header extension skip refuses a bit count that wraps Int32" {
   // A valid skip lands exactly past the requested bytes.
   assert_eq(skip_slice_header_extension(rbsp, 2, 0), 16)
 }
+
+///|
+test "entry point offsets cannot wrap Int32 or exceed the slice" {
+  // One 32-bit delta of 0xFFFFFFFF makes the old signed read negative and
+  // the cumulative sum go backwards. The new bound refuses any offset past
+  // the declared slice length.
+  let huge = b"\xff\xff\xff\xff"
+  let refused = try {
+    ignore(parse_entry_point_offsets_probe(huge, 1, 31, 8))
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(refused)
+  // A valid small delta still accumulates normally.
+  let ok = b"\x00\x00\x00\x03"
+  assert_eq(parse_entry_point_offsets_probe(ok, 1, 31, 8), [4])
+}

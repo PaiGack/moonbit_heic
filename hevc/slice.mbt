@@ -476,8 +476,16 @@ pub fn parse_slice_header_rbsp(
       let offsets : Array[Int32] = []
       let mut cum : Int64 = 0L
       for _ in 0..<n {
-        let v = c.bits(len_minus1 + 1).reinterpret_as_int().to_int64()
-        cum = cum + v + 1L
+        // len_minus1+1 can be 32 bits; reinterpret_as_int() would turn a
+        // length above 2^31 negative and make the cumulative sum go
+        // backwards. Read it as unsigned and accumulate in Int64.
+        let v = c.bits(len_minus1 + 1).to_uint64()
+        cum = cum + v.reinterpret_as_int64() + 1L
+        // A substream cannot start past the end of the slice data. Keeping
+        // the sum inside the RBSP also means the Int32 storage cannot wrap.
+        if cum > rbsp.length().to_int64() {
+          raise Invalid
+        }
         offsets.push(cum.to_int())
       }
       h.entry_point_offsets = offsets
@@ -769,4 +777,28 @@ pub fn skip_slice_header_extension(
   }
   c.skip(bits.to_int())
   c.pos()
+}
+
+///|
+/// Test hook: reads n entry-point offsets of `len_minus1+1` bits each and
+/// returns the cumulative byte offsets, so the Int64 bound can be exercised
+/// without assembling a full slice header.
+pub fn parse_entry_point_offsets_probe(
+  rbsp : Bytes,
+  n : Int32,
+  len_minus1 : Int32,
+  max_offset : Int64,
+) -> Array[Int32] raise Error {
+  let c = GetBits::new(rbsp)
+  let offsets : Array[Int32] = []
+  let mut cum : Int64 = 0L
+  for _ in 0..<n {
+    let v = c.bits(len_minus1 + 1).to_uint64()
+    cum = cum + v.reinterpret_as_int64() + 1L
+    if cum > max_offset {
+      raise Invalid
+    }
+    offsets.push(cum.to_int())
+  }
+  offsets
 }
