@@ -3,6 +3,7 @@ FROM cnbcool/default-dev-env:latest
 
 RUN apt-get update && apt-get install -y \
       gcc libc6-dev libssl-dev strace python3 openssl \
+      libheif-examples libheif-plugin-libde265 \
     && rm -rf /var/lib/apt/lists/*
 
 # The MoonBit toolchain.

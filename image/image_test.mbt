@@ -42,9 +42,9 @@ test "irot=1 swaps dimensions and rotates anticlockwise" {
   let r = @image.orient(img, { angle: 1, mirror: None, })
   assert_eq(r.width, 2L)
   assert_eq(r.height, 3L)
-  // Anticlockwise 90: top-right of the source becomes top-left of the output.
-  assert_eq(r.pixel(0L, 0L), img.pixel(0L, 1L))
-  assert_eq(r.pixel(0L, 2L), img.pixel(2L, 1L))
+  // libheif's rotate_ccw(90): out(x,y) = in(w-1-y, x).
+  assert_eq(r.pixel(0L, 0L), img.pixel(2L, 0L))
+  assert_eq(r.pixel(0L, 2L), img.pixel(0L, 0L))
 }
 
 ///|
@@ -54,17 +54,18 @@ test "irot=2 is a 180 turn and irot=3 is 90 clockwise" {
   assert_eq(r180.pixel(0L, 0L), img.pixel(2L, 1L))
   let r270 = @image.orient(img, { angle: 3, mirror: None, })
   assert_eq(r270.width, 2L)
-  assert_eq(r270.pixel(0L, 0L), img.pixel(2L, 0L))
+  assert_eq(r270.pixel(0L, 0L), img.pixel(0L, 1L))
 }
 
 ///|
 test "imir follows the rotation, not the other way around" {
   let img = sample(3L, 2L)
-  // irot=1 puts in(0,1) at out(0,0); a vertical-axis mirror moves it to
-  // out(1,0), leaving out(0,0) = in(2,1).
+  // irot=1 puts in(2,0) at out(0,0); axis=0 is a flip in y, so out(0,0)
+  // ends up holding in(0,0) — the bottom-left corner of the rotated picture.
   let r = @image.orient(img, { angle: 1, mirror: Some(0), })
+  assert_eq(r.pixel(0L, 0L), img.pixel(0L, 0L))
+  assert_eq(r.pixel(1L, 0L), img.pixel(0L, 1L))
   assert_eq(r.pixel(0L, 2L), img.pixel(2L, 0L))
-  assert_eq(r.pixel(1L, 2L), img.pixel(2L, 1L))
 }
 
 ///|
@@ -90,11 +91,14 @@ test "crop allocation size stays 64-bit" {
 }
 
 ///|
-/// The four `irot` angles against the mapping the official decoder uses:
-/// `rotate_ccw(90)` is `out(y, x) = in(x, h-1-y)`, the 180° reversal is
-/// `out(y, x) = in(w-1-y, h-1-x)`, and `rotate_ccw(270)` is
-/// `out(y, x) = in(w-1-y, x)`. The source is an antisymmetric 4x2 ladder, so a
-/// swapped 90/270 pair cannot pass.
+/// The four `irot` angles against libheif 1.23.6's `rotate_ccw()`, verified
+/// against `libheif/image/pixelimage.cc`: its 90-degree branch writes
+/// `out(y, x) = in(x, w-1-y)` and its 270-degree branch writes
+/// `out(y, x) = in(h-1-x, y)` (the loop variable `x` is the output column).
+/// In the `(x, y)` notation used here that means angle=1 is
+/// `out(x,y) = in(w-1-y, x)` and angle=3 is `out(x,y) = in(y, h-1-x)`.
+/// The source is an antisymmetric 4x2 ladder, so a swapped 90/270 pair
+/// cannot pass.
 test "irot angles match the official rotate_ccw mapping" {
   let img = sample(4L, 2L)
   let r90 = @image.orient(img, { angle: 1, mirror: None, })
@@ -104,7 +108,7 @@ test "irot angles match the official rotate_ccw mapping" {
     for y in 0..<4 {
       assert_eq(
         r90.pixel(x.to_int64(), y.to_int64()),
-        img.pixel(y.to_int64(), 1L - x.to_int64()),
+        img.pixel(3L - y.to_int64(), x.to_int64()),
       )
     }
   }
@@ -115,7 +119,7 @@ test "irot angles match the official rotate_ccw mapping" {
     for y in 0..<4 {
       assert_eq(
         r270.pixel(x.to_int64(), y.to_int64()),
-        img.pixel(3L - y.to_int64(), x.to_int64()),
+        img.pixel(y.to_int64(), 1L - x.to_int64()),
       )
     }
   }
@@ -124,24 +128,15 @@ test "irot angles match the official rotate_ccw mapping" {
 }
 
 ///|
-/// `imir` axis 0 mirrors about the vertical axis, which is a flip in x: the
-/// left and right columns trade places and the height stays put. Axis 1 is the
-/// horizontal-axis mirror, a flip in y. Both names describe the axis the
-/// picture is mirrored about, not the direction the pixels travel.
-test "imir axis 0 flips x and axis 1 flips y" {
+/// `Box_imir::parse()` in libheif 1.23.6 maps axis=0 to its *vertical*
+/// mirror direction and axis=1 to *horizontal*. `mirror_inplace(vertical)`
+/// flips y, `mirror_inplace(horizontal)` flips x. The axis number names the
+/// mirror axis, not the direction the samples travel. C042 is the real-world
+/// counterexample: its axis=0 box matched the official image only when the
+/// project output was additionally flipped in y.
+test "imir axis 0 flips y and axis 1 flips x" {
   let img = sample(4L, 3L)
-  let flip_x = @image.orient(img, { angle: 0, mirror: Some(0), })
-  assert_eq(flip_x.width, 4L)
-  assert_eq(flip_x.height, 3L)
-  for x in 0..<4 {
-    for y in 0..<3 {
-      assert_eq(
-        flip_x.pixel(x.to_int64(), y.to_int64()),
-        img.pixel(3L - x.to_int64(), y.to_int64()),
-      )
-    }
-  }
-  let flip_y = @image.orient(img, { angle: 0, mirror: Some(1), })
+  let flip_y = @image.orient(img, { angle: 0, mirror: Some(0), })
   assert_eq(flip_y.width, 4L)
   assert_eq(flip_y.height, 3L)
   for x in 0..<4 {
@@ -149,6 +144,17 @@ test "imir axis 0 flips x and axis 1 flips y" {
       assert_eq(
         flip_y.pixel(x.to_int64(), y.to_int64()),
         img.pixel(x.to_int64(), 2L - y.to_int64()),
+      )
+    }
+  }
+  let flip_x = @image.orient(img, { angle: 0, mirror: Some(1), })
+  assert_eq(flip_x.width, 4L)
+  assert_eq(flip_x.height, 3L)
+  for x in 0..<4 {
+    for y in 0..<3 {
+      assert_eq(
+        flip_x.pixel(x.to_int64(), y.to_int64()),
+        img.pixel(3L - x.to_int64(), y.to_int64()),
       )
     }
   }

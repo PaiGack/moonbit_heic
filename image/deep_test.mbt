@@ -29,10 +29,10 @@ test "crop16 keeps both bytes of every channel" {
 }
 
 ///|
-test "orient16 mirrors the vertical axis at an eight-byte stride" {
+test "orient16 axis=0 flips y at an eight-byte stride" {
   let turned = @image.orient16(pattern16(), @image.Orientation::new(0, Some(0)))
-  assert_eq(be16(turned.data, 0), 2000)
-  assert_eq(be16(turned.data, 8), 1000)
-  assert_eq(be16(turned.data, 16), 4000)
-  assert_eq(be16(turned.data, 24), 3000)
+  assert_eq(be16(turned.data, 0), 3000)
+  assert_eq(be16(turned.data, 8), 4000)
+  assert_eq(be16(turned.data, 16), 1000)
+  assert_eq(be16(turned.data, 24), 2000)
 }

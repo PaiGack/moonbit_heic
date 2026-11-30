@@ -289,13 +289,14 @@ function writeDoc(results, outPath) {
   lines.push(`1. **能力边界**：${officialOnly.length} 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；${bothFail.length} 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。`);
   lines.push("2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目无 `nclx` 时固定回退 BT.709 limited，libheif 按其自身默认规则处理；官方默认输出 RGB，项目输出 RGBA。");
   lines.push("3. **不是色度插值**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 分别为 42.13 / 43.32 / 6.83 / 12.91 dB，与默认参数完全相同；所以上述 42 dB 量级差异不能用“最近邻 vs 双线性”解释。");
-  // Kept in step with docs/对齐官方实现方案.md §2.2: 180° on the project output
-  // brings C042 / Issue 487 back to the ordinary 42 dB / near-identical level,
-  // which is a direction-mapping bug (90/270 swapped, `imir` axis semantics),
-  // not a colour or property-order problem. Also mirrored in
-  // docs/testdata-官方工具对照.md 差异归因第 4 条 by hand — keep them equal.
-  lines.push("4. **两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）PSNR 12.91 dB。把**本项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确；单独的水平镜像 / 垂直镜像都到不了这个量级。成因是方向映射：90° 与 270° 的实现互换（`irot` 的 270° 被当成 90° 执行），以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 horizontal direction 的逐行 flip，而 `heif-info` 又把它显示成 “mirror: vertical”）。已推翻本表先前「对任一侧做镜像/旋转都不接近」的结论，证据链与修法见 `docs/对齐官方实现方案.md` §2.2。");
-  lines.push("5. **主图选择**：`conformance/C005.heic` 没有标记 primary，官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；这类文件的“哪张算主图”两侧定义不同。");
+  // Historical diagnosis, kept in step with docs/对齐官方实现方案.md §2.2:
+  // before the orientation fix, rotating the project output by 180° brought
+  // C042 / Issue 487 back to the ordinary 42 dB / near-identical level. The
+  // direction mapping has since been fixed (`image/top.mbt`, 90/270 swapped
+  // back, `imir` axis=0 → flip y), pending a full official re-run.
+  // Also mirrored in docs/testdata-官方工具对照.md 差异归因第 4 条 — keep equal.
+  lines.push("4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。代码已按此修正并通过合成图测试，但本表仍为修复前快照，需重跑官方对照确认 PSNR ≥ 45 dB；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。");
+  lines.push("5. **主图选择（已修，待复测）**：`conformance/C005.heic` 没有标记 primary，修复前官方取 1280×720 的主图，本项目取 128×72 的缩略图，几何不一致；转换入口已改用 `display_image()`，本地实测输出 1280×720。本表为修复前快照，重跑后几何应一致。");
   lines.push("6. **元数据语义**：官方默认丢弃 alpha 与 ICC/Exif，按 RGB 写出；本项目把 `auxC` alpha 合成为 RGBA，并把 ICC 原样写进 `iCCP`。字节不可能相同，alpha 也不参与上述 PSNR。");
   lines.push("");
   lines.push("## 逐文件结果");

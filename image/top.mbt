@@ -98,8 +98,9 @@ pub fn crop16(
 }
 
 ///|
-/// Anticlockwise 90: output is (h, w), out(x, y) = in(y, h-1-x).
-fn rotate90_pixels(
+/// libheif's `rotate_ccw(90)`: output is (h, w), out(x, y) = in(w-1-y, x).
+/// This is the mapping of an `irot` box whose angle byte is 1.
+fn rotate_ccw90_pixels(
   data : Bytes,
   w : Int64,
   h : Int64,
@@ -108,8 +109,8 @@ fn rotate90_pixels(
   let out = FixedArray::make(data.length(), b'\x00')
   for oy in 0..<w.to_int() {
     for ox in 0..<h.to_int() {
-      let sx = oy.to_int64()
-      let sy = h - 1L - ox.to_int64()
+      let sx = w - 1L - oy.to_int64()
+      let sy = ox.to_int64()
       let s = (sy * w + sx) * bpp
       let d = (oy.to_int64() * h + ox.to_int64()) * bpp
       for c in 0..<bpp.to_int() {
@@ -141,8 +142,9 @@ fn rotate180_pixels(
 }
 
 ///|
-/// Clockwise 90: output is (h, w), out(x, y) = in(w-1-y, x).
-fn rotate270_pixels(
+/// libheif's `rotate_ccw(270)`: output is (h, w), out(x, y) = in(y, h-1-x).
+/// This is the mapping of an `irot` box whose angle byte is 3.
+fn rotate_ccw270_pixels(
   data : Bytes,
   w : Int64,
   h : Int64,
@@ -151,8 +153,8 @@ fn rotate270_pixels(
   let out = FixedArray::make(data.length(), b'\x00')
   for oy in 0..<w.to_int() {
     for ox in 0..<h.to_int() {
-      let sx = w - 1L - oy.to_int64()
-      let sy = ox.to_int64()
+      let sx = oy.to_int64()
+      let sy = h - 1L - ox.to_int64()
       let s = (sy * w + sx) * bpp
       let d = (oy.to_int64() * h + ox.to_int64()) * bpp
       for c in 0..<bpp.to_int() {
@@ -164,13 +166,9 @@ fn rotate270_pixels(
 }
 
 ///|
-/// Mirror about the vertical axis: flip x (left <-> right).
-fn mirror_vertical_pixels(
-  data : Bytes,
-  w : Int64,
-  h : Int64,
-  bpp : Int64,
-) -> Bytes {
+/// Flip x (left <-> right). libheif calls this the horizontal direction,
+/// but an `imir` box with axis=0 selects the other branch below.
+fn flip_x_pixels(data : Bytes, w : Int64, h : Int64, bpp : Int64) -> Bytes {
   let out = FixedArray::make(data.length(), b'\x00')
   for y in 0..<h.to_int() {
     for x in 0..<w.to_int() {
@@ -185,13 +183,9 @@ fn mirror_vertical_pixels(
 }
 
 ///|
-/// Mirror about the horizontal axis: flip y (top <-> bottom).
-fn mirror_horizontal_pixels(
-  data : Bytes,
-  w : Int64,
-  h : Int64,
-  bpp : Int64,
-) -> Bytes {
+/// Flip y (top <-> bottom). libheif calls this the vertical direction;
+/// an `imir` box with axis=0 selects it.
+fn flip_y_pixels(data : Bytes, w : Int64, h : Int64, bpp : Int64) -> Bytes {
   let out = FixedArray::make(data.length(), b'\x00')
   for y in 0..<h.to_int() {
     for x in 0..<w.to_int() {
@@ -206,9 +200,15 @@ fn mirror_horizontal_pixels(
 }
 
 ///|
-/// Apply `irot` (0/1/2/3 quarter turns anticlockwise) then `imir` (0 =
-/// vertical-axis mirror, 1 = horizontal-axis mirror) to a raw pixel buffer.
-/// MIAF 7.3.6.7 puts rotation first, mirror second.
+/// Apply `irot` (0/1/2/3 quarter turns anticlockwise) then `imir` to a raw
+/// pixel buffer. MIAF 7.3.6.7 puts rotation first, mirror second.
+///
+/// The mappings here are the ones libheif 1.23.6 actually implements: an
+/// `irot` byte of 1 is `rotate_ccw(90)` and 3 is `rotate_ccw(270)`; an `imir`
+/// byte of 0 is libheif's vertical mirror direction (flip y) and 1 is its
+/// horizontal direction (flip x). The axis number names the mirror axis, not
+/// the direction the samples travel, so reading it as "0 = flip x" produces
+/// an image that only matches the official one after a 180-degree turn.
 fn orient_pixels(
   data : Bytes,
   w : Int64,
@@ -218,17 +218,17 @@ fn orient_pixels(
 ) -> (Bytes, Int64, Int64) raise TransformError {
   let (turned, tw, th) = match orientation.angle % 4 {
     0 => (data, w, h)
-    1 => rotate90_pixels(data, w, h, bpp)
+    1 => rotate_ccw90_pixels(data, w, h, bpp)
     2 => rotate180_pixels(data, w, h, bpp)
-    3 => rotate270_pixels(data, w, h, bpp)
+    3 => rotate_ccw270_pixels(data, w, h, bpp)
     _ => raise InvalidGeometry
   }
   match orientation.mirror {
     None => (turned, tw, th)
     Some(axis) =>
       match axis {
-        0 => (mirror_vertical_pixels(turned, tw, th, bpp), tw, th)
-        1 => (mirror_horizontal_pixels(turned, tw, th, bpp), tw, th)
+        0 => (flip_y_pixels(turned, tw, th, bpp), tw, th)
+        1 => (flip_x_pixels(turned, tw, th, bpp), tw, th)
         _ => raise InvalidGeometry
       }
   }
