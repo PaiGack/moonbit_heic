@@ -115,9 +115,7 @@ node scripts/e2e/run.mjs --smoke
 [`roticv/rust_h265`](https://github.com/roticv/rust_h265) 的 Go 移植。上游按
 **MIT License** 发布，
 
-上游完整 LICENSE（含版权行 `Copyright (c) 2025 roticv` /
-`Copyright (c) 2026 Karpeles Lab Inc.`）逐字保存于
-[LICENSES/gen2brain-h265-MIT.txt](LICENSES/gen2brain-h265-MIT.txt)。
+上游完整 LICENSE（含版权行 `Copyright (c) 2025 roticv` / `Copyright (c) 2026 Karpeles Lab Inc.`） [LICENSES/gen2brain-h265-MIT.txt](LICENSES/gen2brain-h265-MIT.txt)。
 本仓库自身代码采用 Apache-2.0（见 `LICENSE`），但与移植部分一起分发时
 上述 MIT 声明一并生效。
 
