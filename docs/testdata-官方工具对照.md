@@ -43,7 +43,7 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 
 ### 差异归因（按观察到的现象）
 
-1. **能力边界**：0 张仅官方能出图（多为多 slice / tiles / WPP、10-bit、4:4:4、多图层等本项目明确不支持的码流）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
+1. **能力边界**：0 张仅官方能出图（旧结论里“多 slice / tiles / WPP、4:4:4、多图层不支持”已作废，这些码流现在两侧出图；仍不解码的只有 AVC 与 4:2:2，见 `docs/未完成项修复指南.md` §2.2）；16 张两侧都打不开（容器损坏、主图不可读、AVC/layered HEVC 无解码插件）。逐文件见下表与 manifest 备注。
 2. **系统性小差异**：两侧都出图且几何一致的图里，绝大多数集中在 42–44 dB、MAE 约 1.1–1.5、单通道最大差 7–11，且 94%–99% 的像素至少有一通道不同——量级稳定，像颜色矩阵回退、色度取样位置与整数取整的实现差异，而不是随机解码错误。本项目在无 `nclx` 且码流 VUI 未明确声明颜色时回退 BT.709 limited；libheif 按其自身默认规则处理。两侧当前成功出图的 fixture 都是 color type 2。
 3. **不是色度插值，但 Issue 487 的颜色范围来自 SPS VUI**：抽样用 `heif-convert -C nn` 强制最近邻重跑 C001 / C013 / C042 / Issue 487，PSNR 与默认参数完全相同；所以 42 dB 量级差异不能用“最近邻 vs 双线性”解释。Issue 487 的 tile SPS 明确声明 `matrix_coefficients=6`、`video_full_range_flag=1`，官方据此按 BT.601 full-range 解码；项目原先忽略 VUI 才留下系统性亮度偏差。
 4. **修复前的两个离群值是方向映射错误，不是颜色也不是属性顺序**：`conformance/C042.heic`（`imir`）旧 PSNR 6.83 dB、`camera/Issue 487.heic`（48 tile grid + `irot` 270°）旧 PSNR 12.91 dB。把**旧项目输出**做一次 180° 旋转后再与官方比较，分别达到 **42.13 dB / 52.84 dB**——前者正好是普通组的系统性颜色差异水平，后者说明 grid 拼贴顺序本身基本正确。成因是方向映射：90° 与 270° 的实现互换，以及 `imir` 的轴语义（官方 `Box_imir::parse()` 把 `axis & 1 == 0` 映射为 vertical direction 的逐行 flip y，`heif-info` 的 “mirror: vertical” 与源码一致）。复测后 C042 为 42.13 dB，Issue 487 因 SPS VUI 的 BT.601 full-range 声明被尊重而与官方逐像素一致；证据链与修法见 `docs/对齐官方实现方案.md` §2.2。
@@ -129,7 +129,7 @@ HEIC_COMPARE_WORK=/tmp/heic-nn node scripts/compare_official.mjs --file conforma
 | conformance/C053.heic | 0 | ✅ 0 | ✅ 0 | 2 | 1024×512 | 44.47 | 1.13 | 11 | 94.2% | 官方 2 张，取第 1 张 |
 | conformance/MIAF001.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/MIAF002.heic | 2 | ✅ 0 | ✅ 0 | 1 | 2048×2048 | 29.34 | 6.85 | 25 | 99.9% | multi-slice / tiles / WPP are not implemented |
-| conformance/MIAF003.heic | 2 | ✅ 0 | ✅ 0 | 1 | 2048×2048 | 29.44 | 6.36 | 27 | 100.0% | chroma format 3 (4:2:0 only) |
+| conformance/MIAF003.heic | 2 | ✅ 0 | ✅ 0 | 1 | 2048×2048 | 29.44 | 6.36 | 27 | 100.0% | 4:4:4 已解码（本机复测 exit 0，2048×2048 RGB PNG）；PSNR 偏低与取样取整有关（旧备注 "4:2:0 only" 已作废） |
 | conformance/MIAF004.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/MIAF005.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1280×720 | 42.13 | 1.49 | 8 | 99.2% |  |
 | conformance/MIAF006.heic | 0 | ✅ 0 | ✅ 0 | 1 | 1920×1440 | 42.82 | 1.49 | 7 | 99.6% |  |

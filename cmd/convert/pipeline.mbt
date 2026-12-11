@@ -285,7 +285,7 @@ fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
   if cfg.chroma_format != 0 && cfg.chroma_format != 1 && cfg.chroma_format != 3 {
     return Err(
       Unsupported(
-        "chroma format \{cfg.chroma_format} (4:2:0 / 4:4:4 / mono only)",
+        "chroma format \{cfg.chroma_format} (4:2:2 / separate colour planes not supported; 4:2:0 / 4:4:4 / mono only)",
       ),
     )
   }
@@ -375,7 +375,7 @@ fn decode_grid_tile(
     au.sps.separate_colour_plane {
     return Err(
       Unsupported(
-        "chroma format \{au.sps.chroma_format_idc} (4:2:0 / 4:4:4 / mono only)",
+        "chroma format \{au.sps.chroma_format_idc} (4:2:2 / separate colour planes not supported; 4:2:0 / 4:4:4 / mono only)",
       ),
     )
   }

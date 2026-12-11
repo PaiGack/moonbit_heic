@@ -6,13 +6,15 @@
 // single-block reconstruction) is already byte-exact checked against the
 // upstream Go; this package is what finally wires them into a whole picture.
 //
-// Scope: I slices only, 8..16-bit 4:4:4 / 4:2:0 / monochrome, single thread,
-// single slice, single tile, no WPP. Every other Main-profile tool is implemented here:
-// SAO syntax (7.3.8.3, with merge), PCM (7.3.8.7), cu_transquant_bypass,
-// and the reconstruction config carries scaling lists / transform skip.
-// Tiles and WPP are refused by the decode layer before any bin is read; a
-// stream outside the accepted framing never desynchronises the arithmetic
-// decoder.
+// Scope: I slices only, 8..16-bit 4:2:0 / 4:4:4 / monochrome, single
+// thread, but the full slice framing: multiple slice segments (independent and
+// dependent), tiles and wavefront parallel processing. Every other
+// Main-profile tool is implemented here too: SAO syntax (7.3.8.3, with merge),
+// PCM (7.3.8.7), cu_transquant_bypass, and the reconstruction config carries
+// scaling lists / transform skip.
+// The decoder walks CTBs in tile-scan order and restarts CABAC at every tile
+// and WPP row entry point, so a tiled or wavefront stream keeps its arithmetic
+// decoder in sync instead of desynchronising.
 //
 // Sizes are Int32 where they index a plane (a CTB is at most 64x64 in Main),
 // and Int64 where they size the picture. Context indices, QP, modes and log2
@@ -1289,11 +1291,12 @@ fn pcm_sample(
 /// order; tiles / WPP rows start a new substream at an entry point, and an
 /// `end_of_slice_segment_flag` terminate bin ends the walk.
 ///
-/// With one tile, one slice and no WPP this is exactly the M3 single-slice
+/// With one tile, one slice segment and no WPP this degenerates to the M3
 /// walk: `scan` is the identity and `end_of_slice_segment_flag` is read once
-/// per CTB until one terminates. Framing state (tile scan, CTB slice owners,
-/// saved WPP contexts) is carried in `state` across slice segments so that
-/// availability and deblocking see the whole picture.
+/// per CTB until one terminates. The same loop covering the whole picture is
+/// what handles tiled and wavefront streams. Framing state (tile scan, CTB
+/// slice owners, saved WPP contexts) is carried in `state` across slice
+/// segments so that availability and deblocking see the whole picture.
 pub fn decode_ctu_range(
   dec : @cabac.Decoder,
   geom : @geometry.Geometry,

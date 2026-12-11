@@ -3,6 +3,10 @@ import {
 }
 
 import {
+  "PaiGack/heic/hevc/geometry",
+} for "test"
+
+import {
   "PaiGack/heic/hevc",
 } for "test"
 
