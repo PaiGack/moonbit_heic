@@ -13,10 +13,10 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 | 能力 | 上游 `gen2brain/h265` | 本仓库 |
 |---|---|---|
 | 解码位深 | 8–16 bit | 8–16 bit（>8 bit 输出真 16-bit PNG；SPS range extension 的 extended precision 仍不支持） |
-| 色度格式 | 4:2:0 / 4:2:2 / 4:4:4 / monochrome | 4:2:0 |
+| 色度格式 | 4:2:0 / 4:2:2 / 4:4:4 / monochrome | 4:2:0 / 4:4:4 / monochrome（4:2:2 与 `separate_colour_plane` 按名拒绝，属取舍，见「已知取舍」） |
 | Profile | Main / Main10 / RExt 等 | Main / Main10 / Main Still Picture / RExt（`profile_idc` 1–4），4:2:0 工具集 |
 | 帧类型 | I / P / B，运动补偿、DPB | 仅 I 帧 |
-| 并行特性 | tiles / WPP / dependent slice | 单 slice、单 tile、无 WPP |
+| 并行特性 | tiles / WPP / dependent slice | tiles / WPP / 多 slice / dependent slice 全部支持（解码仍是单线程，`-j` 只并行多个文件） |
 | HEVC 工具 | PCM / lossless / scaling list / 大部分 range extensions | deblock / SAO / PCM / scaling list / transform skip / transquant bypass |
 | 编码 | 8–12 bit intra 编码、HEIC 编码 | 无编码器 |
 | SIMD | amd64 AVX2/AVX-512、arm64 NEON、riscv64 RVV | 无，单线程；`-j` 只并行多个文件 |
@@ -42,15 +42,34 @@ moon run cmd/heicinfo -- photo.heic                    # 容器元信息
 9–16 bit 源默认直接写 16-bit PNG；`--8bit` 才降采样，`--16bit` 只把 8 bit 源
 扩成 16-bit 容器（两者互斥）。JPEG 始终是 baseline 8 bit。
 
+## 已知取舍
+
+能力表里「本仓库」那一列的空白，都是明确判定过、不是漏做：
+
+- **4:2:2 不解码**：`chroma_format_idc == 2` 在 `hvcC` 与 SPS 两处按名拒绝（退出码 2）。
+  7.3.8.9 的 4:2:2 色度变换块尺寸与 CTU 主循环里的色度几何要成套改，本轮不做；
+  4:2:0 / 4:4:4 / monochrome 三种已交付。
+- **没有编码器**：只解码，HEIC 写回不在范围内。
+- **P / B 帧与 SIMD 汇编不移植**：静态图用不上帧间预测；汇编留待 `v128` 重写。
+- **42–44 dB 的官方差异按设计保留**：无 `nclx` 且码流 VUI 未声明颜色时回退 BT.709
+  limited，改成 601 full-range 会让 C001 从 42.13 dB 掉到 26.35 dB（见
+  `docs/未完成项修复指南.md` §3.1）。
+- **RExt extended precision 不支持**：`sps.extended_precision` 直接拒绝，8–16 bit
+  普通路径已支持。
+
 ## 验收数据
 
 数据来自仓库内报告，不是估算：
 
-- `moon test`：259 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
+- `moon test`：331 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
 - 逐层对拍上游 Go 真值：CABAC 8400 个 bin、recon 222000 个值、residual 122488 个值、
   loopfilter 126834 个值、syntax 1739 个值、geometry 14759 个值零差异；
   14 帧端到端固件含 4032×3024 大图。另有 10-bit 一致性码流与 12-bit 上游编码码流
   两帧整帧 YUV 逐样本对齐上游 Go（`scripts/deep_golden.json`）。
+- 官方像素对照（`docs/testdata-官方工具对照.md`，libheif 1.23.6）：`testdata/` 77 个文件里
+  61 个两侧都出图、**0 个仅官方能出图**，6 张逐像素一致——含 48-tile grid + `irot` 的
+  `camera/Issue 487.heic`。其余 57 张集中在 42–44 dB，成因是按设计保留的颜色默认值差异
+  （无 `nclx` 且码流 VUI 未声明时回退 BT.709 limited，改成 601 full-range 会掉到 26 dB）。
 - `scripts/e2e/REPORT.md`：5 张固件对独立 JS 参考的 PSNR，4 张 `inf` dB（逐字节相等），
   `qp_small.h265` 为 **47.26 dB**，均高于 45 dB 验收线。
 - 四后端完整 `convert()`（容器 → 解码 → PNG）墙钟，64×64 I 帧，debug 构建：

@@ -164,8 +164,9 @@ pub fn alloc_picture(
 /// `decode_i_frame(sps, pps, au)` of the M3 deliverable.
 ///
 /// Validates the profile, rejects any non-I slice, sizes the output planes,
-/// then drives the CTU quadtree / TU / PU syntax loop over the single slice
-/// (`hevc/ctu`). That loop reads the CABAC bins in the order 7.3.8 prescribes
+/// then drives the CTU quadtree / TU / PU syntax loop over the access unit's
+/// slices (`hevc/ctu`), one CABAC substream per slice segment, tile and WPP
+/// row. That loop reads the CABAC bins in the order 7.3.8 prescribes
 /// and calls `reconstruct_block` once per transform unit; the DSP layers below
 /// it (dequantisation, 2D inverse transform, all 35 intra prediction modes,
 /// reference-sample smoothing, chroma QP, residual coefficient syntax, CABAC)
@@ -174,11 +175,12 @@ pub fn alloc_picture(
 /// samples and are copied into the returned picture at the end: one byte
 /// per sample at 8 bits, two big-endian bytes above it.
 ///
-/// Scope: a single slice, single tile, no WPP (the Issue's single-thread
-/// lock). Every other Main-profile tool is wired: SAO (7.3.8.3 / 8.7.3),
-/// scaling lists (7.4.5 / 8.6.3), PCM (7.3.8.7), transform skip, transquant
-/// bypass and cu_chroma_qp_offset. `ctu_frame_input` derives those switches;
-/// tiles/WPP streams are refused. Frame-level deblocking (8.7.2) and SAO
+/// Scope: I slices, single-threaded, but the full slice framing -- multiple
+/// slice segments, tiles, WPP. Every Main-profile tool is wired: SAO (7.3.8.3
+/// / 8.7.3), scaling lists (7.4.5 / 8.6.3), PCM (7.3.8.7), transform skip,
+/// transquant bypass and cu_chroma_qp_offset. `ctu_frame_input` derives those
+/// switches; tiles/WPP streams become a tile scan table and per-row entry
+/// points rather than being refused. Frame-level deblocking (8.7.2) and SAO
 /// (8.7.3) are both wired: the CTU walk records the real TU/PU boundary state
 /// and per-CTB SAO parameters, `deblock_frame` then `sao_frame_components`
 /// filter the reconstructed picture before it is copied into the returned

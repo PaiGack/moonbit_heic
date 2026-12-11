@@ -3,15 +3,18 @@
 // tool switch before it reads its first split bin; deriving them here is where
 // the decode path first hands a real I frame to the reconstruction chain.
 //
-// M3 accepts every coding tool that keeps a single slice, single tile and no
-// WPP: SAO (7.3.8.3 / 8.7.3), scaling lists (7.4.5 / 8.6.3), PCM (7.3.8.7),
-// transform skip, transquant bypass and cu_chroma_qp_offset. Tiles and WPP
-// are outside the Issue's single-thread scope and are refused explicitly, so
-// a stream never desynchronises the CABAC decoder.
+// Every coding tool the accepted profiles allow is wired: SAO (7.3.8.3 /
+// 8.7.3), scaling lists (7.4.5 / 8.6.3), PCM (7.3.8.7), transform skip,
+// transquant bypass, cu_chroma_qp_offset, and the full slice framing -- multiple
+// slice segments, tiles and WPP. The decoder stays single-threaded, but that is
+// an implementation detail: a tiled or wavefront stream is decoded by scanning
+// CTBs in tile order and restarting CABAC at each entry point, not refused.
 
 ///|
-/// The tools this port still refuses: tiles and wavefront parallel decoding,
-/// the two the Issue locks out with "single thread (give up WPP/tiles)".
+/// The framing tools this port refuses. Empty today: the enum is the error
+/// type of `ctu_frame_input`, and keeping it (rather than switching to a
+/// never-constructed variant) documents the seam where a future geometry bug
+/// can be reported as "unsupported" instead of "invalid".
 pub(all) enum UnsupportedCtuTool {
   Tiles
   Wpp
@@ -19,8 +22,10 @@ pub(all) enum UnsupportedCtuTool {
 
 ///|
 /// The CTU loop's per-picture parameters, derived from a validated 8..16-bit
-/// 4:4:4 / 4:2:0 / monochrome I access unit. `slice_data` is the RBSP bytes from the slice
-/// header's data_offset to the end of the NAL (single slice, single tile).
+/// 4:2:0 / 4:4:4 / monochrome I access unit. `slice_data` is the RBSP
+/// bytes from the slice header's data_offset to the end of the NAL; with more
+/// than one slice the decoder re-slices the NAL per segment from the header's
+/// `data_offset`.
 pub(all) struct CtuFrameInput {
   params : @ctu.CtuParams
   geom : @geometry.Geometry
@@ -33,9 +38,9 @@ pub(all) struct CtuFrameInput {
 }
 
 ///|
-/// Derives the CTU loop input. Tiles/WPP are refused; every other Main-profile
-/// tool is wired and its per-picture switches are handed to the CTU loop and
-/// the reconstruction config. Scaling factors come from the PPS list when it
+/// Derives the CTU loop input. Every Main-profile tool is wired and its
+/// per-picture switches are handed to the CTU loop and the reconstruction
+/// config; tiles and WPP travel through as `CtuParams` framing, not as errors. Scaling factors come from the PPS list when it
 /// is present, else the SPS list, else the flat default (empty table).
 pub fn ctu_frame_input(
   sps : @hevc.SPS,
