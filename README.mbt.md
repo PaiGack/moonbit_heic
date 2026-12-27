@@ -6,6 +6,17 @@ HEIC 图像编解码器），但只移植静态图片需要的子集；`preferre
 
 详细实现记录见 [README.dev.md](README.dev.md)。
 
+## 环境与安装
+
+需要 MoonBit 工具链（`moonc` ≥ `1.0.0-rc3`，安装方式见
+<https://www.moonbitlang.com/download/>）；跑 `scripts/` 下的对拍与端到端脚本
+另需 Node.js（CI 用 24）。模块已发布到 mooncakes.io：
+
+```bash
+moon add PaiGack/heic                 # 作为库依赖
+moon run cmd/heic2png -- photo.heic   # 在本仓库里直接跑命令行
+```
+
 ## 能力边界（与上游对照）
 
 上游 `h265` 是完整的视频编解码器；本仓库只做单张静态图转换，范围如下：
@@ -27,6 +38,19 @@ type 2），与 `heif-convert` 一致。JPEG 会把 RGBA 按 alpha 合成到白�
 输出本身不含 alpha 通道。畸形码流与不支持的声明一律报错，不产出似是而非的像素。
 
 ## 快速开始
+
+作为库用，两步拿到像素：
+
+```moonbit
+let heic = @heif.parse(data).unwrap()          // 容器层：box 树
+let img = heic.primary_image().unwrap()        // 主图尺寸 / 位深 / hvcC
+let png = @convert.convert(data, @convert.Options::default()).unwrap()
+```
+
+`@convert.convert` 串起容器 → 解码 → 色彩 → PNG/JPEG 整个流水线；
+只要元信息就用 `@heif.parse` + `primary_image()`（见 `README.dev.md`）。
+
+命令行：
 
 ```bash
 moon run cmd/heic2png -- photo.heic                    # 默认 8-bit PNG
@@ -61,7 +85,7 @@ moon run cmd/heicinfo -- photo.heic                    # 容器元信息
 
 数据来自仓库内报告，不是估算：
 
-- `moon test`：331 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
+- `moon test`：337 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
 - 逐层对拍上游 Go 真值：CABAC 8400 个 bin、recon 222000 个值、residual 122488 个值、
   loopfilter 126834 个值、syntax 1739 个值、geometry 14759 个值零差异；
   14 帧端到端固件含 4032×3024 大图。另有 10-bit 一致性码流与 12-bit 上游编码码流
