@@ -55,9 +55,17 @@ jobs:
           moon test
 
       # moon info 会重写 .mbti；重写后仍有 diff，说明公开接口变了却没提交。
+      # 首行的生成器签名（`// Generated ...`）随 moonc 版本换过写法（rc1 与 rc3 不同），
+      # 用 -I 跳过，否则换一次工具链就会把接口检查误判成漂移。
       - name: moon info
-        run:
-          bash scripts/ci/check-mbti.sh
+        run: |
+          moon info
+          git diff --exit-code -I '^// Generated' -- '*.mbti'
+          untracked=$(git ls-files --others --exclude-standard -- '*.mbti')
+          if [ -n "$untracked" ]; then
+            echo "公开接口有新文件未提交：$untracked" >&2
+            exit 1
+          fi
 
       - name: moon fmt --check
         run:
