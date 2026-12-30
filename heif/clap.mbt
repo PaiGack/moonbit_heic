@@ -10,7 +10,9 @@
 /// denominator, and both are 64-bit quantities once a writer is allowed to
 /// hand us its own.
 pub fn crop_rect(clap : Array[Int64], w : Int64, h : Int64) -> CleanAperture? {
-  guard clap.length() >= 8 else { return None }
+  guard clap.length() >= 8 && w > 0L && h > 0L && w <= 1L << 20 && h <= 1L << 20 else {
+    return None
+  }
   // The fields are written as signed 32-bit fractions, so a numerator that
   // walked past 2^31 is a negative offset rather than a huge one.
   let width_num = sign_extend_32(clap[0])

@@ -38,7 +38,7 @@ test "iloc version 2 with a wrapped negative count is rejected" {
 }
 
 ///|
-test "a dimg cycle in grid colour inheritance terminates" {
+test "a dimg cycle in grid colour inheritance is rejected" {
   let a : Item = {
     id: 1L,
     typ: "grid",
@@ -72,9 +72,7 @@ test "a dimg cycle in grid colour inheritance terminates" {
     idat: b"",
   }
   let f : HeifFile = { ftyp: None, meta, data: b"01234567", }
-  let c = f.color_of(a)
-  assert_eq(c.has_nclx, false)
-  assert_eq(c.primaries, 2)
+  assert_true(f.color_of(a) is Err(Invalid))
 }
 
 ///|

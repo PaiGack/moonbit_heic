@@ -58,7 +58,11 @@ pub fn skip_slice_header_extension(Bytes, Int32, Int32) -> Int32 raise
 
 pub fn split_annex_b(Bytes) -> Array[NALUnit]
 
+pub fn split_annex_b_checked(Bytes) -> Array[NALUnit] raise Invalid
+
 pub fn split_hvcc(Bytes, Int32) -> Array[NALUnit]
+
+pub fn split_hvcc_checked(Bytes, Int32) -> Array[NALUnit] raise Invalid
 
 pub fn sps_format(Bytes) -> (Int32, Int32, Int32)?
 

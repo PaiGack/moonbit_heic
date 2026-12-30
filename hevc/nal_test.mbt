@@ -102,6 +102,26 @@ test "split_hvcc refuses a length prefix that would wrap Int32" {
 }
 
 ///|
+test "strict NAL splitting rejects malformed headers and framing" {
+  assert_true(
+    try {
+      ignore(@hevc.split_annex_b_checked(b"\x00\x00\x01\xc0\x01"))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_true(
+    try {
+      ignore(@hevc.split_hvcc_checked(b"\x00\x00\x00\x03\x40", 4))
+      false
+    } catch {
+      _ => true
+    },
+  )
+}
+
+///|
 test "a nal unit with a forbidden bit is refused" {
   // forbidden_zero_bit set.
   assert_true(@hevc.parse_nal(b"\xc0\x01") is None)

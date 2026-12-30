@@ -50,6 +50,9 @@ pub fn dequant(
   if qp < 0 || qp > 127 || n < 4 || n > 32 {
     return
   }
+  if m is Some(m) && m.length() < coef.length() {
+    return
+  }
   let range = transform_range(bit_depth, extended)
   let shift = bit_depth + log2_int(n) + 10 - range
   let lo : Int64 = -(1L << range)

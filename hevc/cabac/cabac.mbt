@@ -27,6 +27,10 @@ pub suberror BadContext
 pub suberror BadBypassCount
 
 ///|
+/// The arithmetic decoder consumed past the available RBSP bytes.
+pub suberror Truncated
+
+///|
 /// `rangeTabLPS` of Table 9-46 rearranged the way `decodeBin` indexes it:
 /// `[range group][state]`, with the state duplicated into its even and odd
 /// forms so the MPS bit does not need masking on the hot path.
@@ -114,6 +118,7 @@ pub(all) struct Decoder {
   data : Bytes
   mut pos : Int32
   mut state : Array[Int32]
+  mut truncated : Bool
 }
 
 ///|
@@ -130,6 +135,7 @@ pub fn Decoder::new(data : Bytes, off : Int32) -> Decoder raise InvalidInit {
     data,
     pos: off + 2,
     state: Array::make(n_contexts, 0),
+    truncated: false,
   }
 }
 
@@ -147,6 +153,7 @@ pub fn Decoder::restart_at(
     (1U << 9)
   self.rng = 0x1FEU
   self.pos = off + 2
+  self.truncated = false
 }
 
 ///|
@@ -158,20 +165,33 @@ pub fn Decoder::init_contexts(
   cabac_init : Bool,
 ) -> Unit {
   let row = init_type(slice_type_code, cabac_init)
+  if row < 0 || row >= 3 {
+    return
+  }
   for i in 0..<n_contexts {
     self.state[i] = init_state(init_values[row * n_contexts + i].to_int(), qp)
   }
 }
 
 ///|
-/// A byte past the end reads as zero, which is what lets a truncated stream
-/// decode its last bins instead of trapping.
+/// Zero padding keeps the arithmetic well-defined, while the sticky flag makes
+/// truncation observable to the frame decoder instead of silently succeeding.
 fn Decoder::byte_at(self : Decoder, i : Int32) -> UInt32 {
-  if i < self.data.length() {
+  if i >= 0 && i < self.data.length() {
     self.data[i].to_uint()
   } else {
+    // CABAC termination may consume a two-byte zero lookahead. Only a read
+    // beyond that padding proves the syntax consumed past the RBSP.
+    if i > self.data.length() + 1 {
+      self.truncated = true
+    }
     0U
   }
+}
+
+///|
+pub fn Decoder::is_truncated(self : Decoder) -> Bool {
+  self.truncated
 }
 
 ///|
@@ -306,6 +326,11 @@ pub fn Decoder::set_states(
   states : Array[Int32],
 ) -> Unit raise BadContext {
   guard states.length() >= n_contexts else { raise BadContext }
+  for i in 0..<n_contexts {
+    if states[i] < 0 || states[i] > 125 {
+      raise BadContext
+    }
+  }
   for i in 0..<n_contexts {
     self.state[i] = states[i]
   }

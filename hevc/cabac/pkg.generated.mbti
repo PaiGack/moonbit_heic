@@ -13,6 +13,8 @@ pub suberror BadContext
 
 pub suberror InvalidInit
 
+pub suberror Truncated
+
 // Types and methods
 pub(all) struct Decoder {
   mut low : UInt32
@@ -20,12 +22,14 @@ pub(all) struct Decoder {
   data : Bytes
   mut pos : Int32
   mut state : Array[Int32]
+  mut truncated : Bool
 }
 pub fn Decoder::decode_bin(Self, Int32) -> Int32 raise BadContext
 pub fn Decoder::decode_bypass(Self) -> Int32
 pub fn Decoder::decode_bypass_bits(Self, Int32) -> UInt32 raise BadBypassCount
 pub fn Decoder::decode_terminate(Self) -> Int32
 pub fn Decoder::init_contexts(Self, Int32, Int32, Bool) -> Unit
+pub fn Decoder::is_truncated(Self) -> Bool
 pub fn Decoder::new(Bytes, Int32) -> Self raise InvalidInit
 pub fn Decoder::pcm_offset(Self) -> Int32
 pub fn Decoder::restart_at(Self, Int32) -> Unit raise InvalidInit

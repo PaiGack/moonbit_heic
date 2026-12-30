@@ -195,6 +195,37 @@ pub fn split_annex_b(data : Bytes) -> Array[NALUnit] {
 }
 
 ///|
+/// Strict split used by decoding: malformed NAL headers and truncated framing
+/// are errors rather than silently shrinking the access unit.
+pub fn split_annex_b_checked(data : Bytes) -> Array[NALUnit] raise Invalid {
+  let nals = []
+  let first = start_code(data, 0)
+  guard first is Some((next, _)) else { raise Invalid }
+  let mut i = next
+  while i < data.length() {
+    let found = start_code(data, i)
+    let mut end = data.length()
+    let mut next = data.length()
+    if found is Some((n, sc_start)) {
+      next = n
+      end = sc_start
+      while end > i && data[end - 1] == b'\x00' {
+        end -= 1
+      }
+    }
+    match parse_nal(data.exact_view(start=i, end~).to_owned()) {
+      Some(nal) => nals.push(nal)
+      None => raise Invalid
+    }
+    if found is None {
+      break
+    }
+    i = next
+  }
+  nals
+}
+
+///|
 /// Splits length-prefixed NAL units, as framed inside an `hvcC` record.
 pub fn split_hvcc(data : Bytes, length_size : Int32) -> Array[NALUnit] {
   let nals = []
@@ -230,6 +261,41 @@ pub fn split_hvcc(data : Bytes, length_size : Int32) -> Array[NALUnit] {
     i = end.to_int()
   }
 
+  nals
+}
+
+///|
+pub fn split_hvcc_checked(
+  data : Bytes,
+  length_size : Int32,
+) -> Array[NALUnit] raise Invalid {
+  let nals = []
+  if length_size < 1 || length_size > 4 {
+    raise Invalid
+  }
+  let mut i = 0
+  while i < data.length() {
+    if i + length_size > data.length() {
+      raise Invalid
+    }
+    let mut n = 0L
+    for j in 0..<length_size {
+      n = (n << 8) | data[i + j].to_int64()
+    }
+    let start = i.to_int64() + length_size.to_int64()
+    let end = start + n
+    if n == 0L || end > data.length().to_int64() {
+      raise Invalid
+    }
+    match
+      parse_nal(
+        data.exact_view(start=start.to_int(), end=end.to_int()).to_owned(),
+      ) {
+      Some(nal) => nals.push(nal)
+      None => raise Invalid
+    }
+    i = end.to_int()
+  }
   nals
 }
 

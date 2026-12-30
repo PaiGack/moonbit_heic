@@ -137,3 +137,34 @@ test "decoder refuses an offset that would wrap in the bounds check" {
   }
   assert_true(refused)
 }
+
+///|
+test "invalid context tables are refused without indexing them" {
+  let d = @cabac.Decoder::new(Bytes::from_array([b'\x01', b'\x02']), 0)
+  let states = Array::make(@cabac.n_contexts, 0)
+  states[0] = 126
+  assert_true(
+    try {
+      d.set_states(states)
+      false
+    } catch {
+      @cabac.BadContext => true
+    },
+  )
+  d.init_contexts(26, 2, false)
+  let before = d.states()
+  d.init_contexts(26, 99, false)
+  assert_eq(d.states(), before)
+}
+
+///|
+test "CABAC consumption past the RBSP is observable" {
+  let d = @cabac.Decoder::new(Bytes::from_array([b'\x01', b'\x02']), 0)
+  d.init_contexts(26, 2, false)
+  let mut bins = 0
+  while !d.is_truncated() && bins < 10000 {
+    ignore(d.decode_bypass())
+    bins += 1
+  }
+  assert_true(d.is_truncated())
+}

@@ -232,11 +232,21 @@ pub fn parse_sps_rbsp(rbsp : Bytes) -> SPS raise Error {
     raise Invalid
   }
 
-  s.bit_depth_luma = 8 + c.ue_nonneg()
-  s.bit_depth_chroma = 8 + c.ue_nonneg()
-  if s.bit_depth_luma > 16 || s.bit_depth_chroma > 16 {
-    raise Invalid
+  let depth_luma_minus8 = c.ue_nonneg()
+  let depth_chroma_minus8 = c.ue_nonneg()
+  if depth_luma_minus8 > 8 || depth_chroma_minus8 > 8 {
+    raise UnsupportedProfile(
+      profile_idc=s.ptl.profile_idc,
+      chroma_format_idc=s.chroma_format_idc,
+      bit_depth_luma=if depth_luma_minus8 > 8 {
+        17
+      } else {
+        8 + depth_luma_minus8
+      },
+    )
   }
+  s.bit_depth_luma = 8 + depth_luma_minus8
+  s.bit_depth_chroma = 8 + depth_chroma_minus8
 
   let log2_max_poc_lsb_minus4 = c.ue_nonneg()
   if log2_max_poc_lsb_minus4 > 12 {

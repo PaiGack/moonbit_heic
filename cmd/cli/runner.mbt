@@ -142,6 +142,10 @@ pub async fn run(opts : @convert.Options) -> Int32 {
         None => @convert.default_output(f, opts.format)
         Some(p) => p
       }
+      if out_path == f {
+        write_err("heic2png: output path must differ from the input path\n")
+        return @convert.exit_input
+      }
       let code = convert_one(f, out_path, opts)
       if code > worst {
         worst = code

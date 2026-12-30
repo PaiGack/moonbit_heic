@@ -60,9 +60,9 @@ pub fn HevcParams::split(
   annex_b : Bool,
 ) -> HevcParams raise Error {
   let nals = if annex_b {
-    split_annex_b(stream)
+    split_annex_b_checked(stream)
   } else {
-    split_hvcc(stream, length_size)
+    split_hvcc_checked(stream, length_size)
   }
 
   let mut vps : Bytes? = None
@@ -155,7 +155,7 @@ fn parse_access_unit_impl(
   for set in param_sets {
     match parse_nal(set) {
       Some(n) => check_layer(n, base_layer_only)
-      None => ()
+      None => raise Invalid
     }
   }
 
@@ -205,9 +205,9 @@ fn parse_access_unit_impl(
   let slices : Array[SliceSegment] = []
   let other : Array[NALUnit] = []
   let nals = if annex_b {
-    split_annex_b(params.rest)
+    split_annex_b_checked(params.rest)
   } else {
-    split_hvcc(params.rest, length_size)
+    split_hvcc_checked(params.rest, length_size)
   }
   for n in nals {
     check_layer(n, base_layer_only)

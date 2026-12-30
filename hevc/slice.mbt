@@ -492,7 +492,7 @@ pub fn parse_slice_header_rbsp(
         cum = cum + v.reinterpret_as_int64() + 1L
         // A substream cannot start past the end of the slice data. Keeping
         // the sum inside the RBSP also means the Int32 storage cannot wrap.
-        if cum > rbsp.length().to_int64() {
+        if cum > 2147483647L {
           raise Invalid
         }
         offsets.push(cum.to_int())
@@ -508,7 +508,8 @@ pub fn parse_slice_header_rbsp(
     // exceeds 2^28, making `skip` return without consuming the extension
     // and desynchronising the CABAC start from the slice header.
     let bits = n.to_int64() * 8L
-    if bits > rbsp.length().to_int64() * 8L - c.pos().to_int64() {
+    if bits > 2147483647L ||
+      bits > rbsp.length().to_int64() * 8L - c.pos().to_int64() {
       raise Invalid
     }
     c.skip(bits.to_int())

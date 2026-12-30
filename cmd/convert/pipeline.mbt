@@ -39,6 +39,12 @@ pub fn ConvertError::exit_code(self : ConvertError) -> Int32 {
 /// them down for either encoder. For an 8-bit source `--16bit` widens the
 /// bytes into a 16-bit PNG container, as before. JPEG is baseline 8-bit.
 pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
+  if opts.quality < 1 || opts.quality > 100 || opts.jobs < 1 || opts.jobs > 64 {
+    return Err(Input("invalid conversion options"))
+  }
+  if opts.bit8 && opts.bit16 {
+    return Err(Input("--8bit and --16bit are mutually exclusive"))
+  }
   let file = match @heif.parse(data) {
     Ok(f) => f
     Err(@heif.Unsupported) =>
@@ -50,7 +56,11 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
   // enumerating reader prints first. `heicinfo` keeps the literal `pitm`.
   let item = match file.display_image() {
     Ok(it) => it
-    Err(_) => return Err(Unsupported("no readable display image"))
+    Err(@heif.Unsupported) =>
+      return Err(Unsupported("display image uses an unsupported feature"))
+    Err(@heif.NoThumbnail) =>
+      return Err(Unsupported("thumbnail relation has no thumbnail"))
+    Err(@heif.Invalid) => return Err(Decode("no valid display image"))
   }
   let decoded_result = if item.item_type == "grid" {
     decode_grid(file, item)
@@ -105,6 +115,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       Err(err) => return Err(err)
     }
   }
+  if alpha is Some(a) &&
+    (a.width != item.stored_width || a.height != item.stored_height) {
+    return Err(Decode("alpha geometry does not match the colour image"))
+  }
   let orientation = @image.Orientation::new(
     item.transform.angle,
     item.transform.mirror,
@@ -140,6 +154,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       icc,
     }
     let rgba = @image.render16(input) catch {
+      @color.UnsupportedMatrix(value) =>
+        return Err(Unsupported("colour matrix \{value} is not supported"))
+      @color.UnsupportedTransfer(value) =>
+        return Err(Unsupported("transfer function \{value} is not supported"))
       _ => return Err(Decode("colour / transform pipeline failed"))
     }
     if opts.format.is_jpeg() {
@@ -165,7 +183,12 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
         if a.bit_depth == 8 {
           Some(a.data)
         } else {
-          Some(alpha_downconvert(a.data, a.bit_depth))
+          Some(
+            match alpha_downconvert(a.data, a.bit_depth) {
+              Ok(data) => data
+              Err(_) => return Err(Decode("alpha down-conversion failed"))
+            },
+          )
         }
     }
     // A deep frame stores big-endian 16-bit samples; the 8-bit colour path
@@ -207,6 +230,10 @@ pub fn convert(data : Bytes, opts : Options) -> Result[Bytes, ConvertError] {
       icc,
     }
     let rgba = @image.render(input) catch {
+      @color.UnsupportedMatrix(value) =>
+        return Err(Unsupported("colour matrix \{value} is not supported"))
+      @color.UnsupportedTransfer(value) =>
+        return Err(Unsupported("transfer function \{value} is not supported"))
       _ => return Err(Decode("colour / transform pipeline failed"))
     }
     if opts.format.is_jpeg() {
@@ -241,6 +268,8 @@ fn decode_failure(err : @decode.DecodeError) -> ConvertError {
       Unsupported("HEVC profile outside 4:4:4 / 4:2:0 / mono, 8..16 bit")
     NotISlice => Unsupported("P / B slices are not decoded (I frames only)")
     NotImplemented => Unsupported("this HEVC frame layout is not implemented")
+    UnsupportedTool =>
+      Unsupported("this HEVC reconstruction tool is not implemented")
     InvalidStream => Decode("HEVC I-frame decode failed")
   }
 }
@@ -306,6 +335,7 @@ fn validate_config(cfg : @heif.HEVCConfig) -> Result[Unit, ConvertError] {
 fn decode_grid_tile(
   file : @heif.HeifFile,
   item_id : Int64,
+  allow_transform~ : Bool = true,
 ) -> Result[(DecodedFrame, @color.ColorDescription?), ConvertError] {
   let it = match file.describe_item(item_id) {
     Ok(it) => it
@@ -315,6 +345,16 @@ fn decode_grid_tile(
   }
   if it.item_type == "grid" {
     return Err(Unsupported("nested grid items are not supported"))
+  }
+  if !allow_transform &&
+    (
+      it.transform.angle != 0 ||
+      it.transform.mirror is Some(_) ||
+      it.aperture is Some(_)
+    ) {
+    return Err(
+      Unsupported("grid and overlay tile transforms are not supported"),
+    )
   }
   let cfg = match it.hvc_c {
     None => return Err(Unsupported("item \{item_id} has no HEVC configuration"))
@@ -395,8 +435,8 @@ fn decode_grid_tile(
       y += c.vert_off
     }
   }
-  let w = it.width.min(au.sps.cropped_width().to_int64())
-  let h = it.height.min(au.sps.cropped_height().to_int64())
+  let w = it.width
+  let h = it.height
   if w <= 0L ||
     h <= 0L ||
     x < 0L ||
@@ -451,6 +491,20 @@ fn decode_single_item(
 }
 
 ///|
+fn same_color(
+  a : @color.ColorDescription?,
+  b : @color.ColorDescription?,
+) -> Bool {
+  match (a, b) {
+    (None, None) | (Some(_), None) | (None, Some(_)) => true
+    (Some(a), Some(b)) =>
+      a.matrix == b.matrix &&
+      a.transfer == b.transfer &&
+      a.full_range == b.full_range
+  }
+}
+
+///|
 /// Decode every `dimg` tile in raster order and blit it onto the grid canvas.
 fn decode_grid(
   file : @heif.HeifFile,
@@ -463,11 +517,20 @@ fn decode_grid(
   if item.tiles.length() == 0 {
     return Err(Decode("grid has no tiles"))
   }
+  if item.aperture is None &&
+    (item.stored_width != g.width || item.stored_height != g.height) {
+    return Err(Decode("grid canvas does not match ispe"))
+  }
   let tiles : Array[DecodedFrame] = []
   let mut stream_color : @color.ColorDescription? = None
   for id in item.tiles {
-    match decode_grid_tile(file, id) {
+    match decode_grid_tile(file, id, allow_transform=false) {
       Ok((t, c)) => {
+        if !same_color(stream_color, c) {
+          return Err(
+            Unsupported("derived image tiles declare conflicting colours"),
+          )
+        }
         tiles.push(t)
         if stream_color is None {
           stream_color = c
@@ -519,11 +582,32 @@ fn decode_iovl(
   if item.tiles.length() == 0 {
     return Err(Decode("overlay has no input images"))
   }
+  if item.aperture is None &&
+    (item.stored_width != o.width || item.stored_height != o.height) {
+    return Err(Decode("overlay canvas does not match ispe"))
+  }
+  for id in item.tiles {
+    match file.alpha_of(id) {
+      Ok(None) => ()
+      Ok(Some(_)) =>
+        return Err(Unsupported("per-layer overlay alpha is not supported"))
+      Err(@heif.Unsupported) =>
+        return Err(Unsupported("overlay alpha is unsupported"))
+      Err(@heif.Invalid) =>
+        return Err(Decode("invalid overlay alpha association"))
+      Err(@heif.NoThumbnail) => ()
+    }
+  }
   let tiles : Array[DecodedFrame] = []
   let mut stream_color : @color.ColorDescription? = None
   for id in item.tiles {
-    match decode_grid_tile(file, id) {
+    match decode_grid_tile(file, id, allow_transform=false) {
       Ok((t, c)) => {
+        if !same_color(stream_color, c) {
+          return Err(
+            Unsupported("derived image tiles declare conflicting colours"),
+          )
+        }
         tiles.push(t)
         if stream_color is None {
           stream_color = c
@@ -580,10 +664,14 @@ fn decode_grid_alpha(
   let patches : Array[@decode.GridTile] = []
   for i in 0..<item.tiles.length() {
     let id = match file.alpha_of(item.tiles[i]) {
-      None => return Ok(None)
-      Some(a) => a.id
+      Ok(None) => return Ok(None)
+      Ok(Some(a)) => a.id
+      Err(@heif.Unsupported) =>
+        return Err(Unsupported("grid alpha item is unsupported"))
+      Err(@heif.NoThumbnail) => return Ok(None)
+      Err(@heif.Invalid) => return Err(Decode("invalid grid alpha association"))
     }
-    let tile = match decode_grid_tile(file, id) {
+    let tile = match decode_grid_tile(file, id, allow_transform=false) {
       Ok((t, _)) => t
       Err(err) => return Err(err)
     }
@@ -608,6 +696,8 @@ fn decode_grid_alpha(
         Some({
           data: Bytes::from_array(frame.y),
           bit_depth: frame.bit_depth_luma,
+          width: frame.width,
+          height: frame.height,
         }),
       )
     Err(_) => Err(Decode("cannot stitch grid alpha"))
@@ -619,6 +709,8 @@ fn decode_grid_alpha(
 priv struct AlphaData {
   data : Bytes
   bit_depth : Int32
+  width : Int64
+  height : Int64
 }
 
 ///|
@@ -634,6 +726,13 @@ fn decode_alpha_item(
     Err(@heif.Unsupported) =>
       return Err(Unsupported("alpha item \{id} is unsupported"))
     Err(_) => return Err(Decode("cannot describe alpha item \{id}"))
+  }
+  if aux.transform.angle != 0 ||
+    aux.transform.mirror is Some(_) ||
+    aux.aperture is Some(_) {
+    return Err(
+      Unsupported("alpha item transforms and clean apertures are not supported"),
+    )
   }
   let cfg = match aux.hvc_c {
     None =>
@@ -674,7 +773,12 @@ fn decode_alpha_item(
     Ok(f) => f
     Err(err) => return Err(decode_failure(err))
   }
-  Ok({ data: Bytes::from_array(f.y), bit_depth: f.bit_depth_luma, })
+  Ok({
+    data: Bytes::from_array(f.y),
+    bit_depth: f.bit_depth_luma,
+    width: f.width,
+    height: f.height,
+  })
 }
 
 ///|
@@ -695,12 +799,18 @@ fn decode_alpha(
 ///|
 /// Round a big-endian 16-bit alpha plane down to eight bits for the 8-bit
 /// render path. The same factor is used when the colour path widens alpha.
-fn alpha_downconvert(data : Bytes, bit_depth : Int32) -> Bytes {
+fn alpha_downconvert(
+  data : Bytes,
+  bit_depth : Int32,
+) -> Result[Bytes, ConvertError] {
+  if bit_depth < 9 || bit_depth > 16 || data.length() % 2 != 0 {
+    return Err(Decode("alpha down-conversion failed"))
+  }
   let max_v : Int64 = (1L << bit_depth) - 1L
   let out = FixedArray::make(data.length() / 2, b'\x00')
   for i in 0..<out.length() {
     let v = (data[i * 2].to_int64() << 8) | data[i * 2 + 1].to_int64()
     out[i] = ((v * 255L + max_v / 2L) / max_v).to_byte()
   }
-  Bytes::from_array(out)
+  Ok(Bytes::from_array(out))
 }

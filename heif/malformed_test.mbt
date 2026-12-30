@@ -107,3 +107,49 @@ test "an ipma entry count that would reinterpret negative is refused" {
   data[298] = 0xFF
   assert_true(@heif.parse(Bytes::from_array(data)) is Err(_))
 }
+
+///|
+fn find_type(data : Bytes, typ : String) -> Int32 {
+  let needle = @utf8.encode(typ)
+  for i in 0..<=(data.length() - needle.length()) {
+    let mut same = true
+    for j in 0..<needle.length() {
+      if data[i + j] != needle[j] {
+        same = false
+        break
+      }
+    }
+    if same {
+      return i
+    }
+  }
+  -1
+}
+
+///|
+test "unsupported FullBox versions are refused" {
+  let whole = fixtures("grid.heic")
+  for typ in ["meta", "pitm", "iinf", "iloc", "iref", "ipma", "ispe", "pixi"] {
+    let at = find_type(whole, typ)
+    assert_true(at >= 0)
+    let data = whole.to_array()
+    data[at + 4] = 0x7F
+    assert_true(@heif.parse(Bytes::from_array(data)) is Err(@heif.Invalid))
+  }
+}
+
+///|
+test "iinf count and dangling iref targets are refused" {
+  let whole = fixtures("grid.heic")
+  let data = whole.to_array()
+  let iinf = find_type(whole, "iinf")
+  data[iinf + 8] = 0
+  data[iinf + 9] = 6
+  assert_true(@heif.parse(Bytes::from_array(data)) is Err(@heif.Invalid))
+
+  let refs = whole.to_array()
+  let dimg = find_type(whole, "dimg")
+  refs[dimg + 8] = 0xFF
+  refs[dimg + 9] = 0xFF
+  assert_true(@heif.parse(Bytes::from_array(refs)) is Err(@heif.Invalid))
+}

@@ -32,6 +32,18 @@ pub(all) struct Crop {
 }
 
 ///|
+fn pixel_byte_size(
+  w : Int64,
+  h : Int64,
+  bpp : Int64,
+) -> Int64 raise TransformError {
+  if w <= 0L || h <= 0L || w > 16777216L / h || w * h * bpp > 2147483647L {
+    raise InvalidGeometry
+  }
+  w * h * bpp
+}
+
+///|
 /// The pixel buffer a transform actually moves. `bpp` is 4 for Rgba8 and 8
 /// for Rgba16; every offset below is computed in 64 bits and narrowed once.
 fn crop_pixels(
@@ -43,21 +55,19 @@ fn crop_pixels(
 ) -> (Bytes, Int64, Int64) raise TransformError {
   // The pixel structs are pub(all); a caller can build one with a backing
   // buffer shorter than its declared geometry. Never index past the buffer.
-  if w <= 0L || h <= 0L || data.length().to_int64() < w * h * bpp {
+  let expected = pixel_byte_size(w, h, bpp)
+  if data.length().to_int64() < expected {
     raise InvalidGeometry
   }
   if rect.x < 0L ||
     rect.y < 0L ||
     rect.width <= 0L ||
     rect.height <= 0L ||
-    rect.x + rect.width > w ||
-    rect.y + rect.height > h {
+    rect.x > w - rect.width ||
+    rect.y > h - rect.height {
     raise InvalidCrop
   }
-  let out_size = rect.width * rect.height * bpp
-  if out_size > 2147483647L {
-    raise InvalidGeometry
-  }
+  let out_size = pixel_byte_size(rect.width, rect.height, bpp)
   let out = FixedArray::make(out_size.to_int(), b'\x00')
   for y in 0..<rect.height.to_int() {
     let src = ((rect.y + y.to_int64()) * w + rect.x) * bpp
@@ -221,7 +231,13 @@ fn orient_pixels(
   bpp : Int64,
   orientation : Orientation,
 ) -> (Bytes, Int64, Int64) raise TransformError {
-  let (turned, tw, th) = match orientation.angle % 4 {
+  let expected = pixel_byte_size(w, h, bpp)
+  if data.length().to_int64() < expected ||
+    orientation.angle < 0 ||
+    orientation.angle > 3 {
+    raise InvalidGeometry
+  }
+  let (turned, tw, th) = match orientation.angle {
     0 => (data, w, h)
     1 => rotate_ccw90_pixels(data, w, h, bpp)
     2 => rotate180_pixels(data, w, h, bpp)
@@ -279,8 +295,8 @@ pub fn rgba8(
   height : Int64,
   data : Bytes,
 ) -> @color.Rgba8 raise TransformError {
-  let expected = width * height * 4L
-  if width <= 0L || height <= 0L || data.length().to_int64() < expected {
+  let expected = pixel_byte_size(width, height, 4L)
+  if data.length().to_int64() < expected {
     raise InvalidGeometry
   }
   { width, height, data, }
@@ -293,8 +309,8 @@ pub fn rgba16(
   height : Int64,
   data : Bytes,
 ) -> @color.Rgba16 raise TransformError {
-  let expected = width * height * 8L
-  if width <= 0L || height <= 0L || data.length().to_int64() < expected {
+  let expected = pixel_byte_size(width, height, 8L)
+  if data.length().to_int64() < expected {
     raise InvalidGeometry
   }
   { width, height, data, }

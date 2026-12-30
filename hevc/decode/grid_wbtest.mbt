@@ -64,6 +64,54 @@ test "grid row offsets stay Int64 where a 32-bit stride would wrap" {
 }
 
 ///|
+test "monochrome and 4:4:4 grids preserve their chroma geometry" {
+  let mono : GridTile = {
+    frame: {
+      y: FixedArray::make(4, b'\x01'),
+      u: FixedArray::make(0, b'\x00'),
+      v: FixedArray::make(0, b'\x00'),
+      width: 2L,
+      height: 2L,
+      bit_depth_luma: 8,
+      bit_depth_chroma: 8,
+      chroma_format_idc: 0,
+      sub_sampling_x: 1,
+      sub_sampling_y: 1,
+    },
+    x: 0L,
+    y: 0L,
+    width: 2L,
+    height: 2L,
+  }
+  let mono_out = stitch_grid([mono], 1, 1, 2L, 2L).unwrap()
+  assert_eq(mono_out.chroma_format_idc, 0)
+  assert_eq(mono_out.u.length(), 0)
+
+  let full : GridTile = {
+    frame: {
+      y: FixedArray::make(4, b'\x01'),
+      u: FixedArray::make(4, b'\x02'),
+      v: FixedArray::make(4, b'\x03'),
+      width: 2L,
+      height: 2L,
+      bit_depth_luma: 8,
+      bit_depth_chroma: 8,
+      chroma_format_idc: 3,
+      sub_sampling_x: 1,
+      sub_sampling_y: 1,
+    },
+    x: 0L,
+    y: 0L,
+    width: 2L,
+    height: 2L,
+  }
+  let full_out = stitch_grid([full], 1, 1, 2L, 2L).unwrap()
+  assert_eq(full_out.chroma_format_idc, 3)
+  assert_eq(full_out.u.length(), 4)
+  assert_eq(full_out.v.length(), 4)
+}
+
+///|
 test "a grid refuses missing tiles and mixed sample depths" {
   let two = [tile(b'\x01', 2L, 2L, 8), tile(b'\x02', 2L, 2L, 8)]
   assert_true(stitch_grid(two, 2, 2, 4L, 4L) is Err(InvalidGrid))

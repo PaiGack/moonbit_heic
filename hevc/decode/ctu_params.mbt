@@ -47,7 +47,7 @@ pub fn ctu_frame_input(
   pps : @hevc.PPS,
   slice : @hevc.SliceHeader,
   nal_rbsp : Bytes,
-) -> Result[CtuFrameInput, UnsupportedCtuTool] {
+) -> Result[CtuFrameInput, DecodeError] {
   let w = sps.pic_width_in_luma_samples
   let h = sps.pic_height_in_luma_samples
   let geom = @geometry.Geometry::new(
@@ -147,11 +147,12 @@ pub fn ctu_frame_input(
   // data_offset is a byte index into the RBSP; the CABAC decoder reads from
   // there to the end of the NAL. A short slice is caught by Decoder::new.
   let off = slice.data_offset.to_int()
-  let slice_data = if off < nal_rbsp.length() {
-    nal_rbsp.exact_view(start=off, end=nal_rbsp.length()).to_owned()
-  } else {
-    b""
+  if off < 0 || off >= nal_rbsp.length() {
+    return Err(InvalidStream)
   }
+  let slice_data = nal_rbsp
+    .exact_view(start=off, end=nal_rbsp.length())
+    .to_owned()
   Ok({
     params,
     geom,

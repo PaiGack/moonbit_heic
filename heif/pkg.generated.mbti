@@ -95,7 +95,7 @@ pub(all) struct HeifFile {
   meta : Meta
   data : Bytes
 }
-pub fn HeifFile::alpha_of(Self, Int64) -> Item?
+pub fn HeifFile::alpha_of(Self, Int64) -> Result[Item?, HeifError]
 pub fn HeifFile::describe_item(Self, Int64) -> Result[ImageItem, HeifError]
 pub fn HeifFile::display_image(Self) -> Result[ImageItem, HeifError]
 pub fn HeifFile::grid_info(Self, Int64) -> Result[GridInfo, HeifError]

@@ -13,7 +13,7 @@ pub fn alloc_frame(@hevc.SPS) -> Result[Yuv420p, DecodeError]
 
 pub fn alloc_picture(Int64, Int64, Int32, Int32, chroma_format_idc? : Int32, sub_sampling_x? : Int32, sub_sampling_y? : Int32) -> Result[Yuv420p, DecodeError]
 
-pub fn ctu_frame_input(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader, Bytes) -> Result[CtuFrameInput, UnsupportedCtuTool]
+pub fn ctu_frame_input(@hevc.SPS, @hevc.PPS, @hevc.SliceHeader, Bytes) -> Result[CtuFrameInput, DecodeError]
 
 pub fn decode_i_frame(@hevc.SPS, @hevc.PPS, @hevc.AccessUnit) -> Result[Yuv420p, DecodeError]
 
@@ -84,6 +84,7 @@ pub(all) enum DecodeError {
   UnsupportedProfile
   NotISlice
   NotImplemented
+  UnsupportedTool
 }
 
 pub(all) struct DeepFrameCase {

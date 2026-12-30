@@ -1435,6 +1435,9 @@ pub fn decode_ctu_range(
     }
     ts = ts + 1
   }
+  if st.dec.is_truncated() {
+    return Err(BadBin)
+  }
   let out : CtuFrameState = {
     deblock: st.deblock,
     sao: st.sao,

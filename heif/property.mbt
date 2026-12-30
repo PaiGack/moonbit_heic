@@ -171,24 +171,43 @@ fn parse_property(typ : BoxType, payload : Bytes) -> Property? {
 
   match typ {
     "ispe" => {
-      ignore(r.full_box())
+      let h = r.full_box()
+      if h.version != 0 || h.flags != 0 {
+        return None
+      }
       p.width = r.u32().to_int64()
       p.height = r.u32().to_int64()
     }
     "hvcC" => p.hvc_c = parse_hvc_c(r)
     "pixi" => {
-      ignore(r.full_box())
+      let h = r.full_box()
+      if h.version != 0 || h.flags != 0 {
+        return None
+      }
       let n = r.u8()
       for _ in 0..<n {
         p.pixi.push(r.u8())
       }
     }
     "auxC" => {
-      ignore(r.full_box())
+      let h = r.full_box()
+      if h.version != 0 || h.flags != 0 {
+        return None
+      }
       p.aux_c = r.cstr()
     }
-    "irot" => p.angle = r.u8() & 3
-    "imir" => p.axis = r.u8() & 1
+    "irot" => {
+      if payload.length() != 1 || r.u8() > 3 {
+        return None
+      }
+      p.angle = payload[0].to_int() & 3
+    }
+    "imir" => {
+      if payload.length() != 1 || r.u8() > 1 {
+        return None
+      }
+      p.axis = payload[0].to_int() & 1
+    }
     "clap" =>
       for _ in 0..<8 {
         p.clap.push(r.u32().to_int64())

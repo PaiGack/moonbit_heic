@@ -37,6 +37,44 @@ test "a crop that leaves the picture is refused" {
 }
 
 ///|
+test "orientation refuses short buffers and invalid angles" {
+  let short : @color.Rgba8 = { width: 2L, height: 2L, data: b"\x00", }
+  assert_true(
+    try {
+      ignore(@image.orient(short, { angle: 1, mirror: None, }))
+      false
+    } catch {
+      @image.InvalidGeometry => true
+      @image.InvalidCrop => false
+    },
+  )
+  let img = sample(2L, 2L)
+  assert_true(
+    try {
+      ignore(@image.orient(img, { angle: 4, mirror: None, }))
+      false
+    } catch {
+      @image.InvalidGeometry => true
+      @image.InvalidCrop => false
+    },
+  )
+}
+
+///|
+test "RGBA constructors reject overflowing geometry" {
+  let max = 9223372036854775807L
+  assert_true(
+    try {
+      ignore(@image.rgba8(max, max, b""))
+      false
+    } catch {
+      @image.InvalidGeometry => true
+      @image.InvalidCrop => false
+    },
+  )
+}
+
+///|
 test "irot=1 swaps dimensions and rotates anticlockwise" {
   let img = sample(3L, 2L)
   let r = @image.orient(img, { angle: 1, mirror: None, })

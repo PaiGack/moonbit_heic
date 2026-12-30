@@ -103,8 +103,9 @@ fn HeifFile::item_size(
   }
   let (sw, sh) = self.subsampling_of(it)
   match self.aperture_of(it, ispe.width, ispe.height, sw, sh) {
-    Some(c) => Ok((c.width, c.height))
-    None => Ok((ispe.width, ispe.height))
+    Ok(Some(c)) => Ok((c.width, c.height))
+    Ok(None) => Ok((ispe.width, ispe.height))
+    Err(err) => Err(err)
   }
 }
 
@@ -142,6 +143,7 @@ fn HeifFile::subsampling_of(self : HeifFile, it : Item) -> (Int64, Int64) {
 ///
 /// An aperture that does not align with the subsampling grid is one a decoder
 /// cannot apply without resampling, so it is ignored rather than approximated.
+#warnings("-result_error_return")
 fn HeifFile::aperture_of(
   self : HeifFile,
   it : Item,
@@ -149,18 +151,18 @@ fn HeifFile::aperture_of(
   h : Int64,
   sw : Int64,
   sh : Int64,
-) -> CleanAperture? {
+) -> Result[CleanAperture?, HeifError] {
   let p = match self.meta.prop(it, "clap") {
-    None => return None
+    None => return Ok(None)
     Some(p) => p
   }
   match crop_rect(p.clap, w, h) {
-    None => None
+    None => Err(Invalid)
     Some(c) =>
-      if c.horiz_off % sw != 0L || c.vert_off % sh != 0L {
-        None
+      if sw <= 0L || sh <= 0L || c.horiz_off % sw != 0L || c.vert_off % sh != 0L {
+        Err(Invalid)
       } else {
-        Some(c)
+        Ok(Some(c))
       }
   }
 }
@@ -183,20 +185,16 @@ fn default_color_info() -> ColorInfo {
 /// The bitstream's VUI declares one, and a `colr` box replaces it whole — but
 /// only the `nclx` half does; an ICC profile travels alongside rather than
 /// instead. A grid without a description of its own takes its first tile's.
-/// `visited` keeps a malformed `dimg` cycle from recursing forever.
+/// `visited` rejects cycles and the depth limit bounds malformed derived-item
+/// chains before they can exhaust the native stack.
+#warnings("-result_error_return")
 fn HeifFile::color_of_visited(
   self : HeifFile,
   it : Item,
   visited : Array[Int64],
-) -> ColorInfo {
-  let mut already = false
-  for id in visited {
-    if id == it.id {
-      already = true
-    }
-  }
-  if already {
-    return default_color_info()
+) -> Result[ColorInfo, HeifError] {
+  if visited.length() >= 64 || visited.contains(it.id) {
+    return Err(Invalid)
   }
   visited.push(it.id)
   let ci : ColorInfo = default_color_info()
@@ -230,7 +228,10 @@ fn HeifFile::color_of_visited(
         None => continue
         Some(t) => t
       }
-      let tc = self.color_of_visited(t, visited)
+      let tc = match self.color_of_visited(t, visited) {
+        Ok(c) => c
+        Err(err) => return Err(err)
+      }
       if nclx is None && tc.has_nclx {
         nclx = Some(tc)
       }
@@ -252,11 +253,16 @@ fn HeifFile::color_of_visited(
     None => ()
   }
   ci.icc = icc
-  ci
+  ignore(visited.pop())
+  Ok(ci)
 }
 
 ///|
-fn HeifFile::color_of(self : HeifFile, it : Item) -> ColorInfo {
+#warnings("-result_error_return")
+fn HeifFile::color_of(
+  self : HeifFile,
+  it : Item,
+) -> Result[ColorInfo, HeifError] {
   self.color_of_visited(it, [])
 }
 
@@ -303,7 +309,10 @@ pub fn HeifFile::describe_item(
     Some(p) => p
   }
   let (sw, sh) = self.subsampling_of(it)
-  let aperture = self.aperture_of(it, ispe.width, ispe.height, sw, sh)
+  let aperture = match self.aperture_of(it, ispe.width, ispe.height, sw, sh) {
+    Ok(a) => a
+    Err(err) => return Err(err)
+  }
 
   let payload = match self.item_payload(item_id) {
     Ok(p) => p
@@ -336,8 +345,9 @@ pub fn HeifFile::describe_item(
   }
 
   let alpha = match self.alpha_of(item_id) {
-    None => None
-    Some(a) => Some(a.id)
+    Ok(None) => None
+    Ok(Some(a)) => Some(a.id)
+    Err(err) => return Err(err)
   }
 
   let item_type = it.typ
@@ -397,7 +407,10 @@ pub fn HeifFile::describe_item(
     bit_depth,
     chroma_bit_depth,
     chroma_format,
-    color: self.color_of(it),
+    color: match self.color_of(it) {
+      Ok(c) => c
+      Err(err) => return Err(err)
+    },
     hvc_c: hvc_config,
     payload,
     transform: self.transform_of(it),

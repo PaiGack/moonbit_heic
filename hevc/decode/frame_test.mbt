@@ -119,6 +119,37 @@ test "the decode memory budget covers real fixtures but refuses crafted giants" 
 }
 
 ///|
+test "extreme public allocation dimensions cannot overflow the size guards" {
+  let max = 9223372036854775807L
+  assert_true(@decode.alloc_picture(max, max, 8, 8) is Err(InvalidStream))
+  assert_true(@decode.alloc_picture(max, 2L, 8, 8) is Err(InvalidStream))
+}
+
+///|
+test "a picture whose first slice does not start at CTB zero is refused" {
+  let au = idr_au()
+  let header = { ..au.slices[0].header, slice_segment_address: 1, }
+  let slices = [{ ..au.slices[0], header, }]
+  assert_true(
+    @decode.decode_i_frame(au.sps, au.pps, { ..au, slices, })
+    is Err(InvalidStream),
+  )
+}
+
+///|
+test "decode rejects hand-edited unsupported SPS fields" {
+  let au = idr_au()
+  let wide = { ..au.sps, pic_width_in_luma_samples: 16385, }
+  assert_true(
+    @decode.decode_i_frame(wide, au.pps, au) is Err(UnsupportedProfile),
+  )
+  let extended = { ..au.sps, extended_precision: true, }
+  assert_true(
+    @decode.decode_i_frame(extended, au.pps, au) is Err(UnsupportedProfile),
+  )
+}
+
+///|
 test "a zero-sized picture is an invalid stream" {
   let au = idr_au()
   let zero = { ..au.sps, pic_width_in_luma_samples: 0, }

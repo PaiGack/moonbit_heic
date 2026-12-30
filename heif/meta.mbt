@@ -47,10 +47,22 @@ pub(all) struct Meta {
 }
 
 ///|
-fn Meta::ensure_item(self : Meta, id : Int64) -> Item {
+let max_meta_items : Int64 = 1L << 20
+
+///|
+let max_meta_associations : Int64 = 1L << 20
+
+///|
+let max_meta_references : Int64 = 1L << 20
+
+///|
+fn Meta::ensure_item(self : Meta, id : Int64) -> Item raise Invalid {
   match self.items.get(id) {
     Some(it) => it
     None => {
+      if self.order.length().to_int64() >= max_meta_items {
+        raise Invalid
+      }
       let it : Item = {
         id,
         typ: "",
@@ -73,11 +85,10 @@ fn Meta::ensure_item(self : Meta, id : Int64) -> Item {
 fn Meta::parse_pitm(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
-  if header.version == 0 {
-    self.primary = r.u16().to_int64()
-  } else {
-    self.primary = r.u32().to_int64()
+  if header.version != 0 || header.flags != 0 {
+    raise Invalid
   }
+  self.primary = r.u16().to_int64()
   if r.err {
     raise Invalid
   }
@@ -100,6 +111,9 @@ let max_iloc_extents : Int64 = 1L << 20
 fn Meta::parse_iloc(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
+  if header.version > 2 || header.flags != 0 {
+    raise Invalid
+  }
   // The four size nibbles are packed into one 16-bit word, not two bytes;
   // version 1/2 use the low nibble for index_size.
   let sizes = r.u16()
@@ -173,12 +187,11 @@ fn Meta::parse_iloc(self : Meta, payload : Bytes) -> Unit raise Invalid {
 fn Meta::parse_iinf(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
-  if header.version == 0 {
-    r.skip(2)
-  } else {
-    r.skip(4)
+  if header.version != 0 || header.flags != 0 {
+    raise Invalid
   }
-  if r.err {
+  let declared = r.u16()
+  if r.err || declared.to_int64() > max_meta_items {
     raise Invalid
   }
 
@@ -190,14 +203,16 @@ fn Meta::parse_iinf(self : Meta, payload : Bytes) -> Unit raise Invalid {
     raise Invalid
   }
 
+  let mut actual = 0
   for box in walk.boxes {
     if box.typ != "infe" {
       continue
     }
+    actual += 1
     let rr = Reader::new(box.payload)
     let h = rr.full_box()
-    if h.version < 2 {
-      continue
+    if h.version < 2 || h.version > 3 {
+      raise Invalid
     }
     let id = if h.version == 2 {
       rr.u16().to_int64()
@@ -220,6 +235,9 @@ fn Meta::parse_iinf(self : Meta, payload : Bytes) -> Unit raise Invalid {
       }
     }
   }
+  if actual != declared {
+    raise Invalid
+  }
 }
 
 ///|
@@ -227,7 +245,7 @@ fn Meta::parse_iinf(self : Meta, payload : Bytes) -> Unit raise Invalid {
 fn Meta::parse_iref(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
-  if r.err {
+  if r.err || header.version > 1 || header.flags != 0 {
     raise Invalid
   }
 
@@ -239,6 +257,7 @@ fn Meta::parse_iref(self : Meta, payload : Bytes) -> Unit raise Invalid {
     raise Invalid
   }
 
+  let mut total_targets = 0L
   for box in walk.boxes {
     let rr = Reader::new(box.payload)
     let from = if header.version == 0 {
@@ -247,6 +266,15 @@ fn Meta::parse_iref(self : Meta, payload : Bytes) -> Unit raise Invalid {
       rr.u32().to_int64()
     }
     let n = rr.u16()
+    let width = if header.version == 0 { 2 } else { 4 }
+    if rr.err || n.to_int64() * width.to_int64() > rr.remaining().to_int64() {
+      raise Invalid
+    }
+    total_targets += n.to_int64()
+    if self.refs.length().to_int64() >= max_meta_references ||
+      total_targets > max_meta_references {
+      raise Invalid
+    }
     let to = []
     for _ in 0..<n {
       let id = if header.version == 0 {
@@ -285,7 +313,7 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
   let r = Reader::new(payload)
   let header = r.full_box()
   let count = r.u32()
-  if r.err {
+  if r.err || header.version > 1 || (header.flags != 0 && header.flags != 1) {
     raise Invalid
   }
   // A value at or above 2^31 reinterprets to a negative Int32, making the
@@ -293,10 +321,11 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
   // association. Refuse it rather than decoding an item the file says the
   // reader cannot understand.
   let entries = count.reinterpret_as_int()
-  if entries < 0 {
+  if entries < 0 || entries.to_int64() > max_meta_items {
     raise Invalid
   }
 
+  let mut associations = 0L
   for _ in 0..<entries {
     let id = if header.version < 1 {
       r.u16().to_int64()
@@ -306,6 +335,10 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
     ignore(self.ensure_item(id))
     let it = self.ensure_item(id)
     let n = r.u8()
+    associations += n.to_int64()
+    if associations > max_meta_associations {
+      raise Invalid
+    }
     for _ in 0..<n {
       let (index, essential) = if (header.flags & 1) != 0 {
         let v = r.u16()
@@ -317,8 +350,10 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
       if r.err {
         raise Invalid
       }
-      // Index 0 means "no property here", which is how a writer pads a list.
       if index == 0 {
+        if essential {
+          raise Invalid
+        }
         continue
       }
       it.props.push((index - 1, essential))
@@ -332,18 +367,20 @@ fn Meta::parse_ipma(self : Meta, payload : Bytes) -> Unit raise Invalid {
 ///|
 /// Marks every item that associates essentially with a property this port
 /// cannot read.
-fn Meta::mark_unsupported(self : Meta) -> Unit {
+fn Meta::mark_unsupported(self : Meta) -> Unit raise Invalid {
   for id in self.order {
-    let it = self.ensure_item(id)
+    let it = match self.items.get(id) {
+      None => continue
+      Some(it) => it
+    }
     for (index, essential) in it.props {
+      if index < 0 || index >= self.props.length() {
+        raise Invalid
+      }
       if !essential {
         continue
       }
-      let known = if index >= 0 && index < self.props.length() {
-        known_property(self.props[index].typ)
-      } else {
-        false
-      }
+      let known = known_property(self.props[index].typ)
       if !known {
         it.unsupported = true
         break
@@ -360,8 +397,8 @@ fn Meta::mark_unsupported(self : Meta) -> Unit {
 /// HEIC ever carries.
 pub fn parse_meta(payload : Bytes) -> Meta raise Invalid {
   let r = Reader::new(payload)
-  ignore(r.full_box())
-  if r.err {
+  let header = r.full_box()
+  if r.err || header.version != 0 || header.flags != 0 {
     raise Invalid
   }
 
@@ -406,6 +443,16 @@ pub fn parse_meta(payload : Bytes) -> Meta raise Invalid {
     }
   }
 
+  for reference in meta.refs {
+    if meta.items.get(reference.from) is None {
+      raise Invalid
+    }
+    for target in reference.to {
+      if meta.items.get(target) is None {
+        raise Invalid
+      }
+    }
+  }
   meta.mark_unsupported()
   meta
 }

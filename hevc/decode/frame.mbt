@@ -19,6 +19,8 @@ pub(all) enum DecodeError {
   /// CABAC substreams into one picture; the variant is retained for other
   /// unsupported frame layouts.
   NotImplemented
+  /// A CTU tool that the reconstruction backend refuses.
+  UnsupportedTool
 }
 
 ///|
@@ -95,6 +97,11 @@ let max_frame_samples : Int64 = 33554432L
 let max_frame_bytes : Int64 = 67108864L
 
 ///|
+/// Budget for the three Int32 reconstruction work planes. Together with the
+/// output-plane cap this bounds decoder-owned memory independently of input size.
+let max_decode_workspace_bytes : Int64 = 201326592L
+
+///|
 /// A freshly allocated, zeroed picture buffer for a sequence. This is the
 /// part of decode_i_frame that is already byte-exact: the plane sizes come
 /// from FrameBuffer (Int64) and are narrowed to allocation indices here.
@@ -128,6 +135,9 @@ pub fn alloc_picture(
 ) -> Result[Yuv420p, DecodeError] {
   if width <= 0L ||
     height <= 0L ||
+    width > max_frame_pixels ||
+    height > max_frame_pixels ||
+    width > max_frame_pixels / height ||
     bit_depth_luma < 8 ||
     bit_depth_luma > 16 ||
     bit_depth_chroma < 8 ||
@@ -200,6 +210,16 @@ pub fn decode_i_frame(
   pps : @hevc.PPS,
   au : @hevc.AccessUnit,
 ) -> Result[Yuv420p8, DecodeError] {
+  if sps.pic_width_in_luma_samples <= 0 ||
+    sps.pic_height_in_luma_samples <= 0 ||
+    sps.pic_width_in_luma_samples > 16384 ||
+    sps.pic_height_in_luma_samples > 16384 ||
+    sps.extended_precision {
+    return Err(UnsupportedProfile)
+  }
+  @hevc.check_main_profile(sps) catch {
+    _ => return Err(UnsupportedProfile)
+  }
   if sps.bit_depth_luma < 8 ||
     sps.bit_depth_luma > 16 ||
     sps.bit_depth_chroma < 8 ||
@@ -211,6 +231,11 @@ pub fn decode_i_frame(
     ) ||
     sps.separate_colour_plane {
     return Err(UnsupportedProfile)
+  }
+  let pixels = sps.pic_width_in_luma_samples.to_int64() *
+    sps.pic_height_in_luma_samples.to_int64()
+  if pixels > max_frame_pixels || pixels * 12L > max_decode_workspace_bytes {
+    return Err(InvalidStream)
   }
   if pps.sps_id != sps.id {
     return Err(InvalidStream)
@@ -331,7 +356,7 @@ pub fn decode_i_frame(
     }
     let mut p = input.params
     let start_ts = scan.rs_to_ts[h.slice_segment_address.to_int()]
-    if seen_first && start_ts <= last_ts {
+    if (!seen_first && start_ts != 0) || (seen_first && start_ts <= last_ts) {
       return Err(InvalidStream)
     }
     seen_first = true
@@ -358,9 +383,18 @@ pub fn decode_i_frame(
         !h.dependent_slice_segment,
       ) {
       Ok(st) => st
+      Err(UnsupportedTool) => return Err(UnsupportedTool)
       Err(_) => return Err(InvalidStream)
     }
     dep_contexts = state.wpp_contexts
+  }
+  if state.ctb_slice.length() < n_ctbs {
+    return Err(InvalidStream)
+  }
+  for owner in state.ctb_slice {
+    if owner < 0 {
+      return Err(InvalidStream)
+    }
   }
   let deblock = state.deblock
   // 8.7.2 / 8.7.3: loop filters may not cross a closed tile or slice

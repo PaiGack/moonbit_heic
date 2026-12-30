@@ -162,7 +162,7 @@ test "display_image skips an alpha plane" {
   let f = @heif.parse(fixtures("alpha.heic")).unwrap()
   // Item 2 is the alpha plane: its `auxl` reference runs from 2 to item 1,
   // so 2 is derived and 1 is the picture.
-  assert_eq(f.alpha_of(1L).unwrap().id, 2L)
+  assert_eq(f.alpha_of(1L).unwrap().unwrap().id, 2L)
   let img = f.display_image().unwrap()
   assert_eq(img.id, 1L)
   assert_eq(img.alpha, Some(2L))

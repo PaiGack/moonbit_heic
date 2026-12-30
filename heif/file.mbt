@@ -122,6 +122,9 @@ pub fn HeifFile::primary_item(self : HeifFile) -> Result[Item, HeifError] {
 }
 
 ///|
+let max_item_payload_bytes : Int64 = 1L << 28
+
+///|
 /// An item's bytes, gathered from its extents.
 ///
 /// Construction method 0 reads the file, method 1 reads the `idat` box; every
@@ -135,9 +138,25 @@ pub fn HeifFile::item_payload(
   let source = match it.construction {
     0 => self.data
     1 => self.meta.idat
-    _ => return Err(Invalid)
+    _ => return Err(Unsupported)
   }
   let size = source.length().to_int64()
+
+  let mut payload_size = 0L
+  for e in it.extents {
+    let off = match checked_extent_offset(it.base_offset, e.off, size) {
+      Ok(v) => v
+      Err(_) => return Err(Invalid)
+    }
+    let length = match extent_len(off, e, size) {
+      Ok(v) => v
+      Err(_) => return Err(Invalid)
+    }
+    payload_size += length
+    if payload_size > max_item_payload_bytes {
+      return Err(Invalid)
+    }
+  }
 
   if it.extents.length() == 1 {
     let e = it.extents[0]
@@ -203,7 +222,7 @@ fn checked_extent_offset(
   off : Int64,
   size : Int64,
 ) -> Result[Int64, HeifError] {
-  if base < 0L || off < 0L || base > size || off > size || base + off > size {
+  if base < 0L || off < 0L || base > size || off > size - base {
     return Err(Invalid)
   }
   Ok(base + off)
@@ -272,7 +291,11 @@ pub fn HeifFile::grid_info(
   } else {
     r.u16().to_int64()
   }
-  if r.err || width == 0L || height == 0L {
+  if r.err ||
+    width == 0L ||
+    height == 0L ||
+    width > 1L << 20 ||
+    height > 1L << 20 {
     return Err(Invalid)
   }
   Ok({ rows, cols, width, height, })
@@ -334,7 +357,11 @@ pub fn HeifFile::overlay_info(
     Ok(data) => data
     Err(err) => return Err(err)
   }
-  guard data.length() >= 10 else { return Err(Invalid) }
+  guard num_images >= 0 &&
+    num_images <= max_iloc_extents.to_int() &&
+    data.length() >= 10 else {
+    return Err(Invalid)
+  }
   let r = Reader::new(data)
   let version = r.u8()
   let flags = r.u8()
@@ -346,6 +373,10 @@ pub fn HeifFile::overlay_info(
   }
   let width = r.uint(field_len)
   let height = r.uint(field_len)
+  if r.err ||
+    num_images.to_int64() * 2L * field_len.to_int64() > r.remaining().to_int64() {
+    return Err(Invalid)
+  }
   let offsets : Array[(Int64, Int64)] = []
   for _ in 0..<num_images {
     let x = signed_field(r.uint(field_len), field_len)
@@ -396,7 +427,11 @@ pub fn HeifFile::thumbnail_of(
 /// The association is `auxl` from the alpha item to the picture, and the alpha
 /// item says so itself in its `auxC` URN. Both are required: an `auxl`
 /// reference alone points at depth or gain maps too.
-pub fn HeifFile::alpha_of(self : HeifFile, item_id : Int64) -> Item? {
+#warnings("-result_error_return")
+pub fn HeifFile::alpha_of(
+  self : HeifFile,
+  item_id : Int64,
+) -> Result[Item?, HeifError] {
   for link in self.meta.refs {
     if link.typ != "auxl" || link.to.length() == 0 || link.to[0] != item_id {
       continue
@@ -406,14 +441,14 @@ pub fn HeifFile::alpha_of(self : HeifFile, item_id : Int64) -> Item? {
       Some(it) => it
     }
     if it.unsupported {
-      continue
+      return Err(Unsupported)
     }
     match self.meta.prop(it, "auxC") {
-      Some(p) => if is_alpha_urn(p.aux_c) { return Some(it) }
+      Some(p) => if is_alpha_urn(p.aux_c) { return Ok(Some(it)) }
       None => ()
     }
   }
-  None
+  Ok(None)
 }
 
 ///|
