@@ -4,7 +4,7 @@
 
 | 路径 | 作用 |
 | --- | --- |
-| `ci/` | CI 流水线调用的命令、`check-mbti.sh`、golden 与 e2e 校验、pre-commit hook |
+| `ci/` | CI 流水线调用的命令、golden 与 e2e 校验、pre-commit hook |
 | `e2e/` | M5 端到端验收（PSNR 报告、耗时曲线、CI 冒烟） |
 | `parity/` | 对拍 harness，比较 MoonBit 与上游 Go 的 dump |
 | `fixtures/` | 对拍与固件生成器的输入 |

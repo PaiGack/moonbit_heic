@@ -15,16 +15,16 @@ split·cbf 上下文与 8.4.2 MPM，真实 Go 编码器码流往返对拍）、C
 「一段真实残差码流 → 一个变换块的像素」，逐样本对拍上游 reconstructPlane），
 以及把它们接成整帧的 CTU quadtree/TU/PU 语法主循环（ctu 层：按 7.3.8 的
 bin 顺序驱动 quadtree → CU → transformTree → transformUnit，每个变换块调
-`reconstruct_block`）。`decode_i_frame` 现在对单 slice、单 tile、无 WPP 的
-4:2:0、8–16 bit I 帧真正返回 `Yuv420p`（8 bit 每样本一字节，
+`reconstruct_block`）。`decode_i_frame` 对 8–16 bit、4:2:0 / 4:4:4 / monochrome
+I 帧真正返回 `Yuv420p`（8 bit 每样本一字节，
 9–16 bit 每样本两大端字节），与上游 `*_ref.yuv` 逐像素一致；
 帧级去块（8.7.2）也已接进 decode 路径：CTU 主循环记录真实的 TU/PU 边界、
 每 4×4 块 QP 与 cbf/noFilter，`deblock_frame` 据此只滤真正的边缘，
 `encoder_lossy_32x32.h265` 的 109 个像素变化由上游完整解码 YUV 逐字节验收；
 最后一层把 SAO 语法/应用、scaling list、PCM、transform skip、transquant
 bypass、cu_chroma_qp_offset 全部接进 CTU 主循环与 decode 路径，14 帧端到端
-固件（含 4032×3024 大图）逐像素 / 指纹对齐上游，`decode_i_frame` 对单 slice
-单 tile 无 WPP 的 8–16 bit 4:2:0 I 帧已完整交付。10-bit 一致性码流与
+固件（含 4032×3024 大图）逐像素 / 指纹对齐上游；多 slice、tiles 与 WPP
+（波前并行）的解码随后补齐（见「未完成项修复指南」§2.1）。10-bit 一致性码流与
 12-bit 上游编码码流的整帧 YUV 也逐样本对齐（见文末「深位深验证」）。
 
 M1 只搬字节，不解码：给它一个 iPhone `.heic`，它告诉你「主图是哪个 item、
@@ -57,8 +57,8 @@ for s in au.slices {
 }
 ```
 
-`parse_sps` 放行 4:2:0、8–16 bit 的 Main / Main 10 / Main Still /
-RExt（`profile_idc` 1–4）：其余一概 `UnsupportedProfile(profile_idc~,
+`parse_sps` 放行 4:2:0 / 4:4:4 / monochrome、8–16 bit 的 Main / Main 10 /
+Main Still / RExt（`profile_idc` 1–4）：其余一概 `UnsupportedProfile(profile_idc~,
 chroma_format_idc~, bit_depth_luma~)`，把拒绝的原因说清楚，而不是静默糊过去。
 SPS range extension 的 `extended_precision`（transform range / Rice 上限 /
 transform-skip 缩放同时改变）仍按 `Unsupported` 拒绝，Main 10 不使用它。
@@ -99,11 +99,10 @@ checksum + 64 个探针逐样本对齐。固件共 14 帧：`sao.h265` /
 等由真实 Go 解码器给真值；每层同样有 golden `--check` + 独立 JS
 crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
 
-范围边界：接受单 slice、单 tile、无 WPP 的 8–16 bit 4:2:0 纯 I 帧，
-且上述工具全部打开也照解。多 slice 拼接、tiles、WPP 仍明确返回
-`DecodeError`（不伪造像素）——tiles/WPP 是 Issue「单线程（放弃 WPP/tiles
-并行）」锁死的范围外；带权威 `*_ref.yuv` 的多 slice 固件全都同时开 WPP，
-留作后续。畸形码流一律 `DecodeError`，不 trap。
+范围边界：接受 8–16 bit、4:2:0 / 4:4:4 / monochrome 的纯 I 帧，工具全部打开
+也照解，多 slice / dependent slice、tiles、WPP 按 9.3.1 的子流切换逐段解码
+（仍是单线程：并行没有做，但码流照解）。4:2:2 与 `separate_colour_plane`
+按名拒绝。畸形码流一律 `DecodeError`，不 trap。
 
 
 ## M4：从 YUV 到能看的图
@@ -111,7 +110,7 @@ crosscheck（指纹 / FNV / 16384 个 scaling factor 值零差异）。
 `decode_i_frame` 吐出 `Yuv420p` plane 之后，M4 把它变成 PNG / JPEG：
 
 - `color/`：BT.601 / BT.709 / BT.2020 三套矩阵（`nclx` 的
-  `matrix_coefficients` 选择）、limited / full range、4:2:0 最邻近上采样、
+  `matrix_coefficients` 选择）、limited / full range、4:2:0 最邻近上采样（4:4:4 / monochrome 无需上采样）、
   PQ / HLG 的最简 SDR 映射、alpha 平面合成。整数定点，尺寸一律 `Int64`。
 - `image/`：MIAF 7.3.6.7 顺序——先 `clap` 裁剪，再 `irot`（0/90/180/270）、
   `imir`（水平/垂直），最后交给编码器。
@@ -162,7 +161,7 @@ JPEG 目前没有外部独立解码的像素验收，这是已知的验证缺口
 - `ispe` 另有 `1<<20` 的 guard，`clap` 裁剪又被 `x + w > width` 框住；
 - `slice_segment_address` 被 `num_ctbs` 限住，`data_offset` 是 RBSP 内的
   字节位置，都不可能超过文件本身；`entry_point_offsets` 只在 tiles/WPP
-  时解析，而那条路径在解码前就被 `Tiles` / `Wpp` 拒掉，offset 从不用于索引。
+  时解析，换算回 RBSP 偏移后先查 `rbsp_off + 2 <= rbsp.length()` 才当索引。
 
 也就是说，为「放不下」准备的检查，没有一个 HEIC 文件能触发；为它单独留一个
 包、并要求今后每处收窄都过一遍检查，是在给不存在的输入做设计。现在收窄
@@ -197,9 +196,9 @@ MoonBit 里跑同一件事用 `moon run cmd/heic2png -- ...`、`moon run
 cmd/heicinfo -- ...`。退出码按 Issue 约定：**0 成功 / 1 输入不可读 /
 2 不支持的 profile / 3 解码失败**。错误一律打印到 stderr，不吞异常；
 `@env.exit` 是干净退出，不会甩一栈 wasm 调用栈。命令行写错、文件读不了、
-输出写不了都归 1；容器或码流声明了 10bit / 4:2:2 / 4:4:4 / Main 10 /
-P·B 帧 / 多 slice / tiles / WPP，以及嵌套或畸形 grid 归 2；
-4:2:0 8..16bit I 帧解坏了归 3。
+输出写不了都归 1；容器或码流声明了超出 8..16 bit 的位深、4:2:2 /
+`separate_colour_plane`、profile_idc 不在 1..4、P·B 帧，以及嵌套或畸形 grid
+归 2；8..16 bit I 帧解坏了归 3。
 
 `heic2png` 的目录批量用 `moonbitlang/core/async` 的 task group +
 semaphore 限并发（`-j N`，默认 4）：每个 `.heic`/`.heif` 独立出图，
@@ -232,9 +231,9 @@ checksum + 64 探针逐样本验收过，不在 CI 重跑。
 
 ## 支持什么、不支持什么（与代码实际行为对齐）
 
-**支持**：单帧静态图、**I 帧**、**8..16bit**、**4:2:0**、HEVC Main /
-Main 10 / Main Still Picture / RExt（`profile_idc` 1..4）、HEIF 容器、
-单 slice 单 tile 无 WPP、`grid` + `dimg` 逐 tile 拼接（含逐 tile alpha）、
+**支持**：单帧静态图、**I 帧**、**8..16bit**、**4:2:0 / 4:4:4 / monochrome**、
+HEVC Main / Main 10 / Main Still Picture / RExt（`profile_idc` 1..4）、HEIF 容器、
+多 slice / dependent slice / tiles / WPP、`grid` + `dimg` 逐 tile 拼接（含逐 tile alpha）、
 `cdsc` 关联的 Exif/XMP 原样读取与 `heicinfo` 展示、`nclx` 的
 BT.601 / BT.709 / BT.2020 矩阵（含 limited / full range、PQ / HLG 最简
 SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
@@ -260,6 +259,10 @@ SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
 - `heicinfo` 的 profile 名读的是 `hvcC` 的 `profile_idc`，不读 SPS 的
   `general_profile_idc`：一个把 record 写成 Main、SPS 其实是 Main Still
   Picture 的文件会显示 Main。
+- **4:4:4 + WPP 目前解不出来**：`heif/testdata/chroma444.heic`（320x240，4:4:4，PPS `entropy_coding_sync`）退出码 3
+  （`M3 decoder refused the frame`）。把该码流的 WPP 关掉、丢掉 entry point 后能正常出
+  320x240 图，同尺寸 4:2:0 + WPP 的 `basic.heic` 也正常，所以问题出在「4:4:4 × WPP 子流
+  切换」这一侧，不是 4:4:4 本身。见 `docs/未完成项修复指南.md` §2.2。
 
 **不支持（明确列出，代码一律拒绝而不是解出似是而非的像素）**：
 
@@ -267,11 +270,9 @@ SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
 |---|---|
 | P / B 帧、运动补偿、DPB | `decode_i_frame` → `NotISlice` / 2 |
 | 超出 8..16bit 的位深、profile_idc 不在 1..4 | `hvcC` + SPS 双层护栏 → 2 |
-| 4:2:2 / 4:4:4、4:0:0 | `hvcC` + SPS 双层护栏 → 2 |
+| 4:2:2、`separate_colour_plane` | `hvcC` + SPS 双层护栏 → 2 |
 | 编码器、HEIC 视频序列 | 无此入口 |
 | 嵌套 grid、tile 数/尺寸不一致的畸形 grid | `decode_grid` → 2 / 3 |
-| 多 slice 拼接、dependent slice、entry points | `decode_i_frame` → `NotImplemented` / 2 |
-| tiles、WPP（波前并行） | `decode_i_frame` → `NotImplemented` / 2 |
 | `scc` / 3D / multilayer 扩展、`cross_component_prediction` | `parse_sps` / `parse_pps` → 2 |
 | EXIF 方向解析（只读原始 TIFF，不解释 Orientation 字段） | 只认 `irot`/`imir` |
 | 花式色度上采样（只有最邻近） | 固定行为 |
@@ -321,7 +322,8 @@ PNG 直接写 IHDR bit depth 16；JPEG 只能 baseline 8 bit，由 `--8bit` 显�
 `hevc/decode/deep_frame_test.mbt` 对两帧整帧 Y/Cb/Cr 逐样本断言。
 两帧分别是上游 10-bit 一致性码流 `10bit_128x128.h265`（只取单 slice IDR）
 与上游编码器现造的 12-bit 单 slice I 帧 `encoded12_64x64.h265`；
-上游自带的 `main12_176x144.h265` 开 WPP，仍在本端口范围外。
+上游自带的 `main12_176x144.h265` 开 WPP，解码器已支持 WPP，只是没有整帧
+golden 真值，所以不在逐样本断言之列。
 `scripts/m4_cli_selftest.mjs` 另用 `deep10.heic` 验证 16-bit PNG、
 `--8bit` PNG 与 JPEG 三条 CLI 路径。CI 的 `golden.sh` 会 `--check` 固件。
 
@@ -339,8 +341,8 @@ PNG 直接写 IHDR bit depth 16；JPEG 只能 baseline 8 bit，由 `--8bit` 显�
 | wasm-gc | ~4.3 ms/call | 408 071 B |
 | js | ~42 ms/call | 731 784 B |
 
-- **单线程**：M3 按 Issue 的「放弃 WPP/tiles 并行」锁死，没有真线程 /
-  Cond，解码是单线程；`-j` 只并行**多个独立文件**，不加速单张图。
+- **单线程**：按 Issue 的「放弃 WPP/tiles 并行」锁死并行，没有真线程 /
+  Cond；tiles / WPP 码流照解，只是逐段串行解，`-j` 只并行**多个独立文件**。
 - **SIMD 全废**：上游 7242 行汇编一行用不上，`v128` 重写推迟到 M5 之后。
 - **js 后端明显慢**：数值按 JS 语义走，解码约为 native 的 6~7 倍耗时。
 - **大图**：4032×3024 能解完不崩（M3 有 FNV checksum 验收），但 CI 不跑，
