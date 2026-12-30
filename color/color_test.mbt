@@ -397,3 +397,35 @@ test "apply_alpha16 requires two bytes per pixel for deep alpha" {
     },
   )
 }
+
+///|
+test "apply_alpha refuses a pixel buffer shorter than its declared geometry" {
+  let short8 = @color.Rgba8::{
+    width: 2,
+    height: 2,
+    data: Bytes::from_array(Array::make(4, b'\x00')),
+  }
+  assert_true(
+    try {
+      ignore(@color.apply_alpha(short8, b"\x00\x00\x00\x00"))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  let short16 = @color.Rgba16::{
+    width: 2,
+    height: 2,
+    data: Bytes::from_array(Array::make(8, b'\x00')),
+  }
+  assert_true(
+    try {
+      ignore(@color.apply_alpha16(short16, b"\x00\x00\x00\x00", 10))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  // 32-bit counterexample: 65536*65536*4 wraps to 0 in Int32.
+  assert_eq(65536 * 65536 * 4, 0)
+}

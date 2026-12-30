@@ -80,12 +80,19 @@ pub fn Yuv420p::bytes_per_sample(self : Yuv420p) -> Int32 {
 let max_frame_index : Int64 = 2147483647L
 
 ///|
-/// The old guard was 256 MB of samples; keep that bound on sample count and
-/// allow twice the byte budget for a deep picture.
-let max_frame_samples : Int64 = 268435456L
+/// An SPS may declare up to 16384x16384, but a tiny crafted header must not
+/// be able to force gigabytes of Int32 working planes, RGBA output and PNG
+/// encoder copies in an embeddable decoder. Cap luma pixels, total samples
+/// and plane bytes separately: 16M luma covers the largest real fixture
+/// (4032x3024 = 12.2M) with headroom, while 32M samples / 64 MB bound chroma
+/// and 9..16-bit planes too.
+let max_frame_pixels : Int64 = 16777216L
 
 ///|
-let max_frame_bytes : Int64 = 536870912L
+let max_frame_samples : Int64 = 33554432L
+
+///|
+let max_frame_bytes : Int64 = 67108864L
 
 ///|
 /// A freshly allocated, zeroed picture buffer for a sequence. This is the
@@ -138,7 +145,8 @@ pub fn alloc_picture(
   // allocated. Keep the size guards on the luma plane (and the theoretical
   // chroma size, so a malformed header cannot smuggle a huge allocation).
   let chroma_size = if chroma_format_idc == 0 { 0L } else { fb.chroma_size }
-  if fb.total_size() > max_frame_samples ||
+  if fb.luma_size > max_frame_pixels ||
+    fb.total_size() > max_frame_samples ||
     fb.total_size() * bps > max_frame_bytes ||
     fb.luma_size * bps > max_frame_index ||
     chroma_size * bps > max_frame_index {

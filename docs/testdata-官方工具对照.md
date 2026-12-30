@@ -1,6 +1,12 @@
 <!-- 由 node scripts/compare_official.mjs 生成；差异归因第 3、4 条与分组说明是手写补的，重跑时保留在本脚本里 -->
 # testdata 图片：官方 libheif 与本项目 heic2png 逐一对照
 
+> **历史快照（2026-11-30）**：下表记录的是当时修复前的实测结果，逐行备注里的
+> 「multi-slice / tiles / WPP are not implemented」「几何 mismatch」等描述已被后续
+> M6 交付推翻。当前能力边界以 [README.mbt.md](../README.mbt.md) 为准，修复跟踪见
+> [未完成项修复指南.md](未完成项修复指南.md)；重跑 `node scripts/compare_official.mjs`
+> 会刷新本表。
+
 生成时间：2026-11-30T08:08:35.225Z
 
 ## 对照方法

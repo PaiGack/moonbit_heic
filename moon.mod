@@ -18,4 +18,4 @@ keywords = [ "hevc", "h265", "codec" ]
 
 preferred_target = "wasm"
 
-description = "HEVC bitstream headers and NAL parsing"
+description = "Pure MoonBit HEIF/HEIC container and HEVC I-frame decoder with PNG/JPEG CLI"

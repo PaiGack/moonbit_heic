@@ -395,10 +395,15 @@ pub fn yuv420p_to_rgba8(
 /// an error rather than a silent partial composite.
 pub fn apply_alpha(image : Rgba8, alpha : Bytes) -> Rgba8 raise ColorError {
   let size = image.width * image.height
-  if alpha.length().to_int64() < size {
+  // `Rgba8` is pub(all), so a caller can hand over a buffer shorter than the
+  // declared geometry. Check the backing buffer before indexing it.
+  let needed = size * 4L
+  if needed > 2147483647L ||
+    image.data.length().to_int64() < needed ||
+    alpha.length().to_int64() < size {
     raise InvalidGeometry
   }
-  let out = FixedArray::make(image.data.length(), b'\x00')
+  let out = FixedArray::make(needed.to_int(), b'\x00')
   for i in 0..<size.to_int() {
     let o = i * 4
     out[o] = image.data[o]
@@ -423,8 +428,8 @@ pub fn ColorDescription::new(
 /// Widen an 8-bit RGBA picture to a 16-bit-per-channel one by replicating the
 /// byte into both halves of the 16-bit sample (PNG's rule for 8→16bit).
 ///
-/// The 16-bit container is selected only by the CLI `--16bit` flag; `pixi`
-/// does not trigger this widening. The decoder is 8-bit only.
+/// The 16-bit container is selected by the CLI `--16bit` flag or by a 9..16-bit
+/// source; `pixi` does not trigger widening.
 pub fn Rgba8::to_rgba16(self : Rgba8) -> Bytes raise ColorError {
   let out_len = self.data.length().to_int64() * 2L
   let declared = self.width * self.height * 8L
@@ -652,11 +657,14 @@ pub fn apply_alpha16(
   // scales were swapped, so a valid 8-bit plane was rejected while a short
   // deep plane passed and `read_be16(alpha, i*2)` read past the buffer.
   let bytes_per_pixel = if bit_depth == 8 { 1L } else { 2L }
+  let needed = size * 8L
   if (bit_depth != 8 && (bit_depth < 9 || bit_depth > 16)) ||
+    needed > 2147483647L ||
+    image.data.length().to_int64() < needed ||
     alpha.length().to_int64() < size * bytes_per_pixel {
     raise InvalidGeometry
   }
-  let out = FixedArray::make(image.data.length(), b'\x00')
+  let out = FixedArray::make(needed.to_int(), b'\x00')
   let max_v : Int64 = (1L << bit_depth) - 1L
   for i in 0..<size.to_int() {
     let o = i * 8

@@ -91,6 +91,34 @@ test "a 16384x16384 frame is refused before allocation" {
 }
 
 ///|
+test "the decode memory budget covers real fixtures but refuses crafted giants" {
+  // 4032x3024 = 12.2M luma is the largest real still in testdata; both 8-bit
+  // and 10-bit 4:2:0 must still allocate.
+  for depth in [8, 10] {
+    let frame = @decode.alloc_picture(4032L, 3024L, depth, depth).unwrap()
+    assert_eq(frame.width, 4032L)
+    assert_eq(frame.height, 3024L)
+  }
+  // 4096x4096 = exactly 16M luma, 24M 4:2:0 samples: the last size inside
+  // max_frame_pixels (and within the sample/byte budgets).
+  let edge = @decode.alloc_picture(4096L, 4096L, 8, 8).unwrap()
+  assert_eq(edge.y.length().to_int64(), 16777216L)
+  // One pixel more crosses max_frame_pixels. The old 256M-sample / 512 MB
+  // cap allowed these through, where Int32 working planes plus RGBA and PNG
+  // copies could push peak memory past 2.5 GB from a tiny crafted SPS.
+  for (w, h) in [(4097L, 4097L), (5000L, 5000L), (16384L, 16384L)] {
+    assert_true(
+      match @decode.alloc_picture(w, h, 8, 8) {
+        Err(InvalidStream) => true
+        _ => false
+      },
+    )
+  }
+  // 32-bit counterexample: 50000*50000*4 wraps to 1410065408 in Int32.
+  assert_eq(50000 * 50000 * 4, 1410065408)
+}
+
+///|
 test "a zero-sized picture is an invalid stream" {
   let au = idr_au()
   let zero = { ..au.sps, pic_width_in_luma_samples: 0, }

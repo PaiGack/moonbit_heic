@@ -8,8 +8,9 @@ pub(all) enum ConvertError {
   /// The file does not exist / could not be read / could not be written, or
   /// the command line was unusable. Exit 1.
   Input(String)
-  /// The container or bitstream is a profile this port never decodes:
-  /// 4:2:2 / 4:4:4, P/B frames, multi-slice, WPP/tiles. Exit 2.
+  /// The container or bitstream declares a profile or feature this port never
+  /// decodes: 4:2:2, P/B frames, out-of-range depth, unknown essential
+  /// properties, nested or malformed grids. Exit 2.
   Unsupported(String)
   /// A 4:4:4 / 4:2:0 / monochrome, 8..16-bit I frame that malformed or could
   /// not be decoded, or the colour / encoder stage failed. Exit 3.
@@ -240,7 +241,7 @@ fn decode_failure(err : @decode.DecodeError) -> ConvertError {
       Unsupported("HEVC profile outside 4:4:4 / 4:2:0 / mono, 8..16 bit")
     NotISlice => Unsupported("P / B slices are not decoded (I frames only)")
     NotImplemented => Unsupported("this HEVC frame layout is not implemented")
-    InvalidStream => Decode("M3 decoder refused the frame")
+    InvalidStream => Decode("HEVC I-frame decode failed")
   }
 }
 

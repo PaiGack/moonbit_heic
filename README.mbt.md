@@ -64,7 +64,10 @@ moon run cmd/heicinfo -- photo.heic                    # 容器元信息
 退出码：**0** 成功 / **1** 输入或命令行错误 / **2** 不支持的 profile 或容器声明 /
 **3** 解码失败。`-f/--format` 只接受 `png|jpg|jpeg`，`-q/--quality` 为 `1..100`。
 9–16 bit 源默认直接写 16-bit PNG；`--8bit` 才降采样，`--16bit` 只把 8 bit 源
-扩成 16-bit 容器（两者互斥）。JPEG 始终是 baseline 8 bit。
+扩成 16-bit 容器（两者互斥）。JPEG 始终是 baseline 8 bit。输出先写同目录临时
+文件再 `rename`，写入失败不会留下半截产物；解码器对 luma 像素 / 总样本 / 平面
+字节设了内存预算（16M / 32M / 64 MB），覆盖 4032×3024 实拍图并挡住畸形头触发
+GB 级分配。
 
 ## 已知取舍
 
@@ -85,7 +88,7 @@ moon run cmd/heicinfo -- photo.heic                    # 容器元信息
 
 数据来自仓库内报告，不是估算：
 
-- `moon test`：337 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
+- `moon test`：340 项全部通过；`.mbti` 与格式由 `moon info && moon fmt` 保持无漂移。
 - 逐层对拍上游 Go 真值：CABAC 8400 个 bin、recon 222000 个值、residual 122488 个值、
   loopfilter 126834 个值、syntax 1739 个值、geometry 14759 个值零差异；
   14 帧端到端固件含 4032×3024 大图。另有 10-bit 一致性码流与 12-bit 上游编码码流

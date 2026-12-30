@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 把当前分支同步推送到 GitHub 仓库 PaiGack/moonbit_gmsm。
-# 仓库 HTTPS 地址：https://github.com/PaiGack/moonbit_gmsm.git
-# 仓库 SSH  地址：git@github.com:PaiGack/moonbit_gmsm.git（本脚本使用 HTTPS + token）
+# 把当前分支同步推送到 GitHub 仓库 PaiGack/moonbit_heic。
+# 仓库 HTTPS 地址：https://github.com/PaiGack/moonbit_heic.git
+# 仓库 SSH  地址：git@github.com:PaiGack/moonbit_heic.git（本脚本使用 HTTPS + token）
 # origin 仍指向 CNB，脚本不会修改任何 remote 配置。
 #
 # 用法：
@@ -60,13 +60,16 @@ if ! branch="$(git symbolic-ref --quiet --short HEAD)"; then
 fi
 
 # basic 认证的用户名固定为 x-access-token，密码为 PAT。
+# 用 GIT_CONFIG_* 环境变量注入 extraheader，token 不出现在 git 命令行参数中。
 auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
 export GIT_TERMINAL_PROMPT=0
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
 
 push_to_github() {
   git \
     -c credential.helper= \
-    -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
     push "$@" "$GITHUB_URL" "HEAD:refs/heads/${branch}"
 }
 

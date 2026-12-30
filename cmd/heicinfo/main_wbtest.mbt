@@ -53,3 +53,14 @@ test "the one-line summary reports raw metadata sizes" {
   assert_true(line.contains("xmp 4B"))
   assert_eq(hex(Bytes::from_array([0, 15, 255])), "000fff")
 }
+
+///|
+test "weight scales large Int64 byte counts without Int32 overflow" {
+  // 300_000_000 * 10 exceeds Int32::MAX; the old Int32 version printed a
+  // negative size here.
+  assert_eq(weight(300000000L), "286.1MB")
+  assert_eq(weight(2147483647L), "2047.9MB")
+  assert_eq(weight(1048576L), "1.0MB")
+  assert_eq(weight(1536L), "1.5KB")
+  assert_eq(weight(1023L), "1023B")
+}

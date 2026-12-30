@@ -156,8 +156,10 @@ JPEG 目前没有外部独立解码的像素验收，这是已知的验证缺口
 剩下的唯一问题是把 `Int64` 尺寸交给 `FixedArray::make` 时要收窄成 `Int`。
 之前用 `safe/narrow` 在放不下时抛 `Overflow`，但真实输入到不了那条分支：
 
-- `max_pic_size`（`hevc/headers.mbt`）把 SPS 宽高钉在 16384，luma 最大 16384² = 2^28，
-  RGBA ×4 = 2^30，仍在 32 位索引范围内；
+- `max_pic_size`（`hevc/headers.mbt`）把 SPS 宽高钉在 16384；`alloc_picture`
+  另外设了更紧的解码预算（luma ≤ 16M 像素、总样本 ≤ 32M、平面字节 ≤ 64 MB），
+  既挡住小文件触发 GB 级内存耗尽，也保证各平面及 RGBA / PNG 中间缓冲都落在
+  32 位索引范围内，4032×3024 的实拍大图仍有余量；
 - `ispe` 另有 `1<<20` 的 guard，`clap` 裁剪又被 `x + w > width` 框住；
 - `slice_segment_address` 被 `num_ctbs` 限住，`data_offset` 是 RBSP 内的
   字节位置，都不可能超过文件本身；`entry_point_offsets` 只在 tiles/WPP
@@ -176,11 +178,10 @@ let out = FixedArray::make(out_size.to_int(), b'\x00')
 用来钉住「为什么这些量是 `Int64`」，而不是证明 `narrow` 有用。
 
 一个已知边界如实记在这里：`--16bit` 把 RGBA8 复制成 16bit 容器，16384²
-的图正好让 `data.length() * 2` 落在 2^31，`to_int()` 会回绕。这是唯一一个
-在 SPS 上限内、数学上能踩到 32 位边界的点；删掉 `narrow` 后它不再干净报错。
-判断是：2.68 亿像素的单帧静态 HEIC 现实里不存在，这个端口也解不动它，
-为它保留一个包和十几处调用不值得。若哪天真要支持，在 `to_rgba16` 上层加
-一个尺寸上限即可，不必把检查铺回每一处收窄。
+的图正好让 `data.length() * 2` 落在 2^31，`to_int()` 会回绕。现在
+`alloc_picture` 的 16M luma 预算在到达这一步之前就拒绝了 16384²，所以 CLI
+路径踩不到它；若将来放宽预算，需要在 `to_rgba16` 上层同步加尺寸上限，不必
+把检查铺回每一处收窄。
 
 ## M5：能真用起来的命令
 
@@ -195,8 +196,9 @@ heicinfo photo.heic                       # 元信息（M1 的预演命令）
 MoonBit 里跑同一件事用 `moon run cmd/heic2png -- ...`、`moon run
 cmd/heicinfo -- ...`。退出码按 Issue 约定：**0 成功 / 1 输入不可读 /
 2 不支持的 profile / 3 解码失败**。错误一律打印到 stderr，不吞异常；
-`@env.exit` 是干净退出，不会甩一栈 wasm 调用栈。命令行写错、文件读不了、
-输出写不了都归 1；容器或码流声明了超出 8..16 bit 的位深、4:2:2 /
+`@env.exit` 是干净退出，不会甩一栈 wasm 调用栈。输出走同目录临时文件 +
+`rename`，写失败或中断不会留下半截产物，也不会破坏已有文件。无参数或
+`--help` 打印用法并退出 0；命令行写错、文件读不了、输出写不了都归 1；容器或码流声明了超出 8..16 bit 的位深、4:2:2 /
 `separate_colour_plane`、profile_idc 不在 1..4、P·B 帧，以及嵌套或畸形 grid
 归 2；8..16 bit I 帧解坏了归 3。
 
@@ -260,7 +262,7 @@ SDR 映射）、`irot` / `imir` / `clap`、`auxC` alpha、`colr`/`prof` 的 ICC
   `general_profile_idc`：一个把 record 写成 Main、SPS 其实是 Main Still
   Picture 的文件会显示 Main。
 - **4:4:4 + WPP 目前解不出来**：`heif/testdata/chroma444.heic`（320x240，4:4:4，PPS `entropy_coding_sync`）退出码 3
-  （`M3 decoder refused the frame`）。把该码流的 WPP 关掉、丢掉 entry point 后能正常出
+  （`HEVC I-frame decode failed`）。把该码流的 WPP 关掉、丢掉 entry point 后能正常出
   320x240 图，同尺寸 4:2:0 + WPP 的 `basic.heic` 也正常，所以问题出在「4:4:4 × WPP 子流
   切换」这一侧，不是 4:4:4 本身。见 `docs/未完成项修复指南.md` §2.2。
 

@@ -249,6 +249,8 @@ function writeDoc(results, outPath) {
   lines.push("<!-- 由 node scripts/compare_official.mjs 生成；差异归因第 3、4 条与分组说明是手写补的，重跑时保留在本脚本里 -->");
   lines.push("# testdata 图片：官方 libheif 与本项目 heic2png 逐一对照");
   lines.push("");
+  lines.push("> 本表是生成时刻的实测快照，逐行备注反映当时的代码状态；此后能力变化以 [README.mbt.md](../README.mbt.md) 为准，重跑本脚本刷新。");
+  lines.push("");
   lines.push(`生成时间：${versions.date}`);
   lines.push("");
   lines.push("## 对照方法");

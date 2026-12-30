@@ -4,12 +4,50 @@
 
 ///|
 pub async fn write_out(text : String) -> Unit {
-  @stdio.stdout.write(@utf8.encode(text))
+  @stdio.stdout.write(@utf8.encode(text)) catch {
+    _ => ()
+  }
 }
 
 ///|
 pub async fn write_err(text : String) -> Unit {
-  @stdio.stderr.write(@utf8.encode(text))
+  @stdio.stderr.write(@utf8.encode(text)) catch {
+    _ => ()
+  }
+}
+
+///|
+/// Write to a sibling temporary file, then rename it over `out_path` in one
+/// step. A failed or interrupted write leaves no half-written output at the
+/// destination and never touches an existing file there.
+async fn write_atomic(out_path : String, bytes : Bytes) -> Result[Unit, Unit] {
+  let nonce = match @env.rand(8) {
+    Some(random) => {
+      let digits = "0123456789abcdef".to_array()
+      let sb = StringBuilder()
+      for b in random {
+        let v = b.to_int()
+        sb.write_char(digits[v >> 4])
+        sb.write_char(digits[v & 0xF])
+      }
+      sb.to_string()
+    }
+    None => "\{@env.now()}"
+  }
+  let tmp = "\{out_path}.tmp-\{nonce}"
+  @fs.write_binary(tmp, bytes) catch {
+    _ => {
+      ignore(@fs.remove(tmp, allow_missing=true) catch { _ => () })
+      return Err(())
+    }
+  }
+  @fs.rename(tmp, out_path, replace=true) catch {
+    _ => {
+      ignore(@fs.remove(tmp, allow_missing=true) catch { _ => () })
+      return Err(())
+    }
+  }
+  Ok(())
 }
 
 ///|
@@ -57,15 +95,14 @@ async fn convert_one(
     }
   }
   match @convert.convert(data, opts) {
-    Ok(bytes) => {
-      @fs.write_binary(out_path, bytes) catch {
-        _ => {
+    Ok(bytes) =>
+      match write_atomic(out_path, bytes) {
+        Ok(_) => @convert.exit_ok
+        Err(_) => {
           write_err("heic2png: cannot write \{out_path}\n")
-          return @convert.exit_input
+          @convert.exit_input
         }
       }
-      @convert.exit_ok
-    }
     Err(err) => {
       write_err("heic2png: \{path}: \{err.message()}\n")
       err.exit_code()

@@ -187,14 +187,14 @@ fn summarize(img : @heif.ImageItem, meta : Array[@heif.Metadata]) -> String {
   }
   let exif_size = metadata_size(meta, Exif)
   let xmp_size = metadata_size(meta, Xmp)
-  if exif_size > 0 {
+  if exif_size > 0L {
     sb.write_string(" | exif \{weight(exif_size)}")
   }
-  if xmp_size > 0 {
+  if xmp_size > 0L {
     sb.write_string(" | xmp \{weight(xmp_size)}")
   }
 
-  sb.write_string(" | payload \{weight(img.payload.length())}")
+  sb.write_string(" | payload \{weight(img.payload.length().to_int64())}")
   sb.to_string()
 }
 
@@ -202,12 +202,12 @@ fn summarize(img : @heif.ImageItem, meta : Array[@heif.Metadata]) -> String {
 fn metadata_size(
   meta : Array[@heif.Metadata],
   kind : @heif.MetadataKind,
-) -> Int32 {
-  let mut n = 0
+) -> Int64 {
+  let mut n = 0L
   for m in meta {
     match m.kind {
-      Exif => if kind is Exif { n += m.payload.length() }
-      Xmp => if kind is Xmp { n += m.payload.length() }
+      Exif => if kind is Exif { n += m.payload.length().to_int64() }
+      Xmp => if kind is Xmp { n += m.payload.length().to_int64() }
     }
   }
   n
@@ -256,13 +256,13 @@ fn color_name(primaries : Int32) -> String {
 
 ///|
 /// A byte count in the unit a person would say it in.
-fn weight(n : Int32) -> String {
-  if n < 1024 {
+fn weight(n : Int64) -> String {
+  if n < 1024L {
     "\{n}B"
-  } else if n < 1024 * 1024 {
-    "\{(n * 10 / 1024) / 10}.\{(n * 10 / 1024) % 10}KB"
+  } else if n < 1024L * 1024L {
+    "\{(n * 10L / 1024L) / 10L}.\{(n * 10L / 1024L) % 10L}KB"
   } else {
-    "\{(n * 10 / (1024 * 1024)) / 10}.\{(n * 10 / (1024 * 1024)) % 10}MB"
+    "\{(n * 10L / (1024L * 1024L)) / 10L}.\{(n * 10L / (1024L * 1024L)) % 10L}MB"
   }
 }
 
