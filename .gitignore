@@ -12,3 +12,4 @@ scripts/e2e/report.json
 tmp*
 testdata-convert/
 .claude/worktrees/
+.baseline/
